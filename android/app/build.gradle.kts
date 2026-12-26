@@ -30,11 +30,20 @@ android {
         versionName = "1.4.0" + (System.getenv("VERSION_SUFFIX") ?: "") // CI では +<コミット7桁> を注入し旧APK混入を切り分ける
         ndk { abiFilters += listOf("arm64-v8a") }
     }
-    // リリースの署名: android/keystore.properties (git には入れない) があれば使う
+    // リリースの署名: android/keystore.properties (git には入れない) があれば正式鍵を使う。
+    // 無ければリポジトリ同梱の固定debug鍵 (Mozkey方式) で署名し、CIのAPKを
+    // アンインストールなしで上書きインストールできるようにする。鍵は公開前提
+    // (パスワードはdebug標準の android)。配布する場合は正式鍵へ切り替えること。
     val ks = rootProject.file("keystore.properties")
-    if (ks.exists()) {
-        val p = Properties().apply { ks.inputStream().use { load(it) } }
-        signingConfigs {
+    signingConfigs {
+        create("fixedDebug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+        if (ks.exists()) {
+            val p = Properties().apply { ks.inputStream().use { load(it) } }
             create("release") {
                 storeFile = rootProject.file(p.getProperty("storeFile"))
                 storePassword = p.getProperty("storePassword")
@@ -46,7 +55,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (ks.exists()) signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(if (ks.exists()) "release" else "fixedDebug")
         }
     }
     compileOptions {

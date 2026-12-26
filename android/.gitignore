@@ -8,3 +8,5 @@ keystore.properties
 *.keystore
 *.apk
 *.aab
+# 例外: customフォークの固定debug鍵 (Mozkey方式、公開前提)。正式鍵は上記のとおり除外
+!app/debug.keystore

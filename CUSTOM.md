@@ -15,9 +15,17 @@ Mozkey Android の改修（分割レイアウト・左数字モード等）を�
 `.github/workflows/android-apk.yml`: pushで unit-test → APK artifact。
 リリース公開は手動実行（workflow_dispatch）のときだけ。
 
-## 署名（和之さんの手作業）
+## 署名（固定debug鍵、Mozkey方式）
 
-署名鍵はリポジトリに入れない。以下を1回だけ行う。
+releaseビルドは、リポジトリ同梱の固定debug鍵 `android/app/debug.keystore`
+（alias `androiddebugkey`、パスワードはdebug標準の `android`）で署名する。
+CIのAPKをアンインストールなしで上書きインストールできる。
+
+注意: この鍵は公開リポジトリに入っているため、第三者も同じ署名のAPKを作れる。
+個人利用前提の方式であり、配布する場合は下記の正式鍵へ切り替えること
+（切り替え時は署名が変わるため、一度アンインストールが必要になる）。
+
+正式鍵を使う場合（secrets登録時はそちらが優先される）:
 
 1. 鍵を生成する（手元PC、JDKの keytool）:
 
@@ -33,7 +41,7 @@ Mozkey Android の改修（分割レイアウト・左数字モード等）を�
    - `ANDROID_KEY_ALIAS`: `shunti-custom`
    - `ANDROID_KEY_PASSWORD`: キーパスワード
 
-3. secrets 未登録の間、CIのAPKは未署名（実機インストール不可）で警告が出る。
+3. secrets 未登録の間は、上記の固定debug鍵で署名される。
 
 ローカルで署名ビルドする場合は `android/keystore.properties`（gitignore済み）に
 `storeFile` / `storePassword` / `keyAlias` / `keyPassword` を書く。

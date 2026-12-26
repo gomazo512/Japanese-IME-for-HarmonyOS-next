@@ -115,7 +115,7 @@ jobs:
           EOF
             echo "signing: release key from secrets"
           else
-            echo "::warning::署名 secrets 未登録のため未署名APKになります (実機インストール不可)"
+            echo "signing: fixed debug key in repo (android/app/debug.keystore, Mozkey方式)"
           fi
       - name: Build release APK
         working-directory: android

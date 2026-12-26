@@ -1,0 +1,91 @@
+package com.shunti.japaneseime
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 分割キーボードの幾何・実効幅 (設計 shunti-split-design-20261227 の9節) */
+class SplitGeometryTest {
+    private fun eff(
+        mode: SplitGeometry.Mode, screenWidthDp: Int = 800, splitKeyboard: Boolean = true,
+        widthPercent: Int = 75, offsetPercent: Int = 0, oneHanded: String = "off", floating: Boolean = false,
+    ) = SplitGeometry.effectiveWidth(mode, splitKeyboard, screenWidthDp, widthPercent, offsetPercent, oneHanded, floating)
+
+    @Test fun splitBoundary600() {
+        assertFalse(SplitGeometry.splitEligible(true, 600, "off", false))
+        assertTrue(SplitGeometry.splitEligible(true, 601, "off", false))
+        assertFalse(SplitGeometry.splitEligible(false, 800, "off", false))
+        assertFalse(SplitGeometry.splitEligible(true, 800, "left", false))
+        assertFalse(SplitGeometry.splitEligible(true, 800, "off", true))
+    }
+
+    @Test fun effectiveWidthMatrix() {
+        // 分割が効く画面: 塊は全幅、フリックとQWERTYだけ左右分割
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.FLICK))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY))
+        for (m in listOf(SplitGeometry.Mode.GODAN, SplitGeometry.Mode.SYMBOL, SplitGeometry.Mode.EMOJI, SplitGeometry.Mode.MENU, SplitGeometry.Mode.VOICE)) {
+            assertEquals(m.name, SplitGeometry.EffectiveWidth(100, 50, false), eff(m))
+        }
+        // 狭い画面 (カバー): QWERTY・記号・絵文字は全幅、それ以外は幅%寄せ
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, screenWidthDp = 400))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.SYMBOL, screenWidthDp = 400))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.EMOJI, screenWidthDp = 400))
+        assertEquals(SplitGeometry.EffectiveWidth(75, 0, false), eff(SplitGeometry.Mode.FLICK, screenWidthDp = 400))
+        assertEquals(SplitGeometry.EffectiveWidth(75, 0, false), eff(SplitGeometry.Mode.MENU, screenWidthDp = 400))
+        // 分割OFFの広い画面も同じ
+        assertEquals(SplitGeometry.EffectiveWidth(75, 0, false), eff(SplitGeometry.Mode.FLICK, splitKeyboard = false))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, splitKeyboard = false))
+        // 片手・フローティングが分割と全幅化より優先
+        assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left"))
+        assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.FLICK, oneHanded = "right"))
+        assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.QWERTY, floating = true))
+    }
+
+    @Test fun flickGapIsDeadZone() {
+        assertEquals(0, SplitGeometry.flickColumnAt(0f, true))
+        assertEquals(3, SplitGeometry.flickColumnAt(0.399f, true))
+        assertNull(SplitGeometry.flickColumnAt(0.4f, true))
+        assertNull(SplitGeometry.flickColumnAt(0.5f, true))
+        assertNull(SplitGeometry.flickColumnAt(0.599f, true))
+        assertEquals(4, SplitGeometry.flickColumnAt(0.6f, true))
+        assertEquals(7, SplitGeometry.flickColumnAt(0.999f, true))
+        assertNull(SplitGeometry.flickColumnAt(-0.01f, true))
+        assertNull(SplitGeometry.flickColumnAt(1f, true))
+        // 非分割は従来どおり5列
+        assertEquals(0, SplitGeometry.flickColumnAt(0f, false))
+        assertEquals(4, SplitGeometry.flickColumnAt(0.999f, false))
+    }
+
+    @Test fun flickDuplicatedColumnsShareLogical() {
+        val logical = (0..7).map { SplitGeometry.flickLogicalCol(it, true) }
+        assertEquals(listOf(0, 1, 2, 3, 1, 2, 3, 4), logical)
+        // 列の左端+幅がギャップを跨がない
+        for (c in 0..7) {
+            val left = SplitGeometry.flickColumnLeft(c, true)
+            val right = left + SplitGeometry.flickColumnWidth(true)
+            assertTrue("col$c", right <= 0.4f + 1e-6f || left >= 0.6f - 1e-6f)
+        }
+    }
+
+    @Test fun qwertySplitRowsWeightsAndCoverage() {
+        for (kana in listOf(true, false)) {
+            val rows = SplitGeometry.qwertySplitRows(kana, "あA", "空白", "確定", "⇧")
+            assertEquals(5, rows.size)
+            for (row in rows) {
+                assertEquals(SplitGeometry.QWERTY_SPLIT_TOTAL.toDouble(), row.sumOf { it.weight.toDouble() }, 1e-6)
+            }
+            val actions = rows.flatten().map { it.action }
+            // 全キー網羅 (非分割時のキー集合を含む) と g・v の重複
+            for (c in "qwertyuiopasdfghjklzxcvbnm") assertTrue("char:$c", "char:$c" in actions)
+            for (d in "1234567890") assertTrue("digit:$d", "digit:$d" in actions)
+            assertEquals(2, actions.count { it == "char:g" })
+            assertEquals(2, actions.count { it == "char:v" })
+            assertEquals(if (kana) 1 else 0, actions.count { it == "char:-" })
+            // ギャップは上4行に1つずつ、下段は空白が中央を跨ぐ
+            assertEquals(listOf(1, 1, 1, 1, 0), rows.map { row -> row.count { it.action == "gap" } })
+            assertTrue("space" in actions && "mode" in actions && "symbol" in actions && "enter" in actions)
+        }
+    }
+}

@@ -32,6 +32,8 @@ class KeyboardView(
     private val threshold = 20 * dp
     var rowH = 56 * dp
     var hints = true   // フリックの上下左右の小さい字を出すか (設定)
+    var split = false  // 分割表示 (8列+中央ギャップ)。KkcIme が画面幅と設定から決める
+        set(v) { if (field != v) { field = v; invalidate() } }
 
     private val bg = Paint()
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)

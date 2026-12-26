@@ -1,0 +1,107 @@
+package com.shunti.japaneseime
+
+/**
+ * 分割キーボードの幾何と実効幅 (純粋関数。設計: shunti-split-design-20261227)。
+ * 有効条件は設定ONかつ画面幅600dp超。優先順位は フローティング ＞ 片手 ＞ 分割 ＞ 幅%寄せ。
+ * QWERTY・記号・絵文字は幅%寄せに対して常に全幅 (片手・フローティングは維持)。
+ */
+object SplitGeometry {
+    const val SPLIT_MIN_WIDTH_DP = 600   // これを超えたら分割 (600ちょうどは分割なし)
+    const val GAP_FRACTION = 0.20f       // 中央ギャップは全幅の20%
+
+    enum class Mode { FLICK, QWERTY, GODAN, SYMBOL, EMOJI, MENU, VOICE }
+
+    /** 塊の実効幅。widthPercent/offsetPercent は画面に対する%、split はこのモードで左右分割するか */
+    data class EffectiveWidth(val widthPercent: Int, val offsetPercent: Int, val split: Boolean)
+
+    /** 分割の前提が揃っているか (片手・フローティング中は分割しない。設定値は保持) */
+    fun splitEligible(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean): Boolean =
+        splitKeyboard && screenWidthDp > SPLIT_MIN_WIDTH_DP && oneHanded == "off" && !floating
+
+    fun effectiveWidth(
+        mode: Mode,
+        splitKeyboard: Boolean,
+        screenWidthDp: Int,
+        widthPercent: Int,
+        offsetPercent: Int,
+        oneHanded: String,
+        floating: Boolean,
+    ): EffectiveWidth {
+        if (floating) return EffectiveWidth(Settings.FLOAT_PERCENT, 50, false)
+        if (oneHanded != "off") return EffectiveWidth(Settings.ONE_HAND_PERCENT, if (oneHanded == "left") 0 else 100, false)
+        if (splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating)) {
+            // 分割が効く画面では塊は全幅。左右に分けるのはフリックとQWERTYだけ (GODAN・パレット・メニュー・音声は全幅のまま)
+            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.QWERTY)
+        }
+        if (mode == Mode.QWERTY || mode == Mode.SYMBOL || mode == Mode.EMOJI) return EffectiveWidth(100, 50, false)
+        return EffectiveWidth(widthPercent, offsetPercent, false)
+    }
+
+    // ---------------------------------------------------------------- フリック (5列 → 8列+ギャップ)
+    // 分割時は総weight10: 左ブロック4列 + ギャップ2 + 右ブロック4列。表示列0..7のうち中央3列 (1..3と4..6) が重複
+    const val FLICK_SPLIT_TOTAL = 10f
+
+    /** 表示列の左端 (全幅に対する割合) */
+    fun flickColumnLeft(col: Int, split: Boolean): Float =
+        if (!split) col / 5f else (if (col <= 3) col else col + 2) / FLICK_SPLIT_TOTAL
+
+    /** 表示列の幅 (全幅に対する割合) */
+    fun flickColumnWidth(split: Boolean): Float = if (!split) 1f / 5f else 1f / FLICK_SPLIT_TOTAL
+
+    /** x (全幅に対する割合) から表示列。ギャップ内・範囲外は null (隣キーを発火させない) */
+    fun flickColumnAt(xFraction: Float, split: Boolean): Int? {
+        if (xFraction < 0f || xFraction >= 1f) return null
+        if (!split) return (xFraction * 5).toInt().coerceIn(0, 4)
+        val w = xFraction * FLICK_SPLIT_TOTAL
+        return when {
+            w < 4f -> w.toInt()
+            w < 6f -> null   // ギャップ (デッドゾーン)
+            else -> w.toInt() - 2
+        }
+    }
+
+    /** 表示列 → 論理列 (0=左機能、1..3=中央、4=右機能)。重複列は同じ論理列を指す */
+    fun flickLogicalCol(displayCol: Int, split: Boolean): Int = when {
+        !split -> displayCol
+        displayCol == 0 -> 0
+        displayCol == 7 -> 4
+        displayCol in 1..3 -> displayCol
+        else -> displayCol - 3
+    }
+
+    // ---------------------------------------------------------------- QWERTY分割
+    /** キー1つ分。action="gap" は中央ギャップ (描かず、当たり判定にも入れない) */
+    data class KeySpec(val label: String, val action: String, val weight: Float)
+
+    const val QWERTY_SPLIT_TOTAL = 12.5f   // ギャップ2.5 = 全幅の20%
+    private const val GAP_W = 2.5f
+
+    /**
+     * 分割QWERTYの行 (最下段を基準格子にする)。数字・文字は1ずつ、g・vは左右重複、
+     * かなのーは l と列を分け合う。下段の空白が中央を跨いで残りを埋める。全行のweight合計は同じ。
+     */
+    fun qwertySplitRows(kana: Boolean, modeLabel: String, spaceLabel: String, enterLabel: String, shiftLabel: String): List<List<KeySpec>> {
+        fun letters(s: String) = s.map { KeySpec(it.toString(), "char:$it", 1f) }
+        fun gap() = KeySpec("", "gap", GAP_W)
+        val row2Right = if (kana) {
+            letters("ghjk") + KeySpec("l", "char:l", 0.5f) + KeySpec("ー", "char:-", 0.5f)
+        } else letters("ghjkl")
+        return listOf(
+            letters("12345").map { KeySpec(it.label, "digit:${it.label}", 1f) } + gap() + letters("67890").map { KeySpec(it.label, "digit:${it.label}", 1f) },
+            letters("qwert") + gap() + letters("yuiop"),
+            letters("asdfg") + gap() + row2Right,
+            listOf(KeySpec(shiftLabel, "shift", 1.5f)) + "zxcv".map { KeySpec(it.toString(), "char:$it", 0.875f) } + gap() +
+                "vbnm".map { KeySpec(it.toString(), "char:$it", 0.875f) } + KeySpec("⌫", "del", 1.5f),
+            listOf(
+                KeySpec(modeLabel, "mode", 1.5f),
+                KeySpec("記号", "symbol", 1.05f),
+                KeySpec(if (kana) "、" else ",", "punct:" + if (kana) "、" else ",", 1.05f),
+                KeySpec(spaceLabel, "space", 4.45f),
+                KeySpec("◀", "left", 0.95f),
+                KeySpec("▶", "right", 0.95f),
+                KeySpec(if (kana) "。" else ".", "punct:" + if (kana) "。" else ".", 1.05f),
+                KeySpec(enterLabel, "enter", 1.5f),
+            ),
+        )
+    }
+}

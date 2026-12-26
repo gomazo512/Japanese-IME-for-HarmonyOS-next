@@ -28,6 +28,8 @@ class QwertyKeyboardView(
     var theme: Map<String, Int> = tables.LIGHT_THEME
         set(v) { field = v; invalidate() }
     var totalH = 0f
+    var split = false  // 分割表示 (中央ギャップ)。KkcIme が画面幅と設定から決める
+        set(v) { if (field != v) { field = v; invalidate() } }
 
     private val dp = resources.displayMetrics.density
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)

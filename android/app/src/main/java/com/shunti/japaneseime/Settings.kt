@@ -165,6 +165,11 @@ class Settings(context: Context) {
         get() = p.getString("oneHanded", "off") ?: "off"
         set(v) = p.edit().putString("oneHanded", v).apply()
 
+    /** 分割キーボード (既定オン): 画面幅600dp超で左右に分けて中央にギャップを置く。片手・フローティング中は効かない */
+    var splitKeyboard: Boolean
+        get() = p.getBoolean("splitKeyboard", true)
+        set(v) = p.edit().putBoolean("splitKeyboard", v).apply()
+
     /** フローティング (画面の上の好きな所に小さく出す) と、その位置 (画面に対する割合) */
     var floating: Boolean
         get() = p.getBoolean("floating", false)

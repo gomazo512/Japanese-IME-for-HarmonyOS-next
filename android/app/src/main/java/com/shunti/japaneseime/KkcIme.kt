@@ -171,8 +171,52 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     // ---------------------------------------------------------------- 画面の組み立て
     private fun sig() = listOf(
         settings.isDark(this), settings.heightPercent, settings.flickHints, settings.widthPercent, settings.offsetPercent, settings.bottomExtraDp,
-        settings.oneHanded, settings.floating, resources.configuration.orientation,
+        settings.oneHanded, settings.floating, settings.splitKeyboard, resources.configuration.orientation, resources.configuration.screenWidthDp,
     ).joinToString("/")
+
+    /** いま出している画面の種類 (実効幅の判定用) */
+    private fun currentMode(): SplitGeometry.Mode {
+        if (voiceShowing) return SplitGeometry.Mode.VOICE
+        val layout = if (input.inputMode == InputHandler.InputMode.HIRAGANA) settings.kanaLayout else settings.alphaLayout
+        return when (input.subMode) {
+            InputHandler.SubMode.MENU -> SplitGeometry.Mode.MENU
+            InputHandler.SubMode.SYMBOL -> SplitGeometry.Mode.SYMBOL
+            InputHandler.SubMode.EMOJI -> SplitGeometry.Mode.EMOJI
+            InputHandler.SubMode.KANA -> when (layout) {
+                "QWERTY" -> SplitGeometry.Mode.QWERTY
+                "GODAN" -> SplitGeometry.Mode.GODAN
+                else -> SplitGeometry.Mode.FLICK
+            }
+            else -> SplitGeometry.Mode.FLICK
+        }
+    }
+
+    private fun effectiveWidth() = SplitGeometry.effectiveWidth(
+        currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
+        settings.widthPercent, settings.offsetPercent, if (settings.floating) "off" else settings.oneHanded, settings.floating,
+    )
+
+    /**
+     * モード切替で実効幅が変わる (QWERTY・記号・絵文字は全幅、分割時は全幅) ため、表示のたびに塊の幅・左余白を当て直す。
+     * 片手・フローティング中は塊の置き方が別なので触らない。分割表示とグライドの有効・無効もここで合わせる
+     */
+    private fun applyEffectiveWidth() {
+        val eff = effectiveWidth()
+        flick?.split = eff.split && currentMode() == SplitGeometry.Mode.FLICK
+        qwerty?.split = eff.split && currentMode() == SplitGeometry.Mode.QWERTY
+        qwerty?.glide = settings.glideEnabled && qwerty?.split != true
+        if (settings.floating || settings.oneHanded != "off") return
+        val b = block ?: return
+        val screenW = resources.displayMetrics.widthPixels
+        val w = screenW * eff.widthPercent / 100
+        val left = (screenW - w) * eff.offsetPercent / 100
+        val lp = b.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.width != w || lp.leftMargin != left) {
+            lp.width = w
+            lp.leftMargin = left
+            b.layoutParams = lp
+        }
+    }
 
     override fun onCreateInputView(): View {
         val dp = resources.displayMetrics.density
@@ -263,12 +307,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             r.addView(blk, FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT))
             r.post { placeFloating() }
         } else {
-            val w = if (side != "off") screenW * Settings.ONE_HAND_PERCENT / 100 else screenW * settings.widthPercent / 100
-            val left = when (side) {
-                "left" -> 0
-                "right" -> screenW - w
-                else -> (screenW - w) * settings.offsetPercent / 100
-            }
+            val eff = effectiveWidth()
+            val w = screenW * eff.widthPercent / 100
+            val left = (screenW - w) * eff.offsetPercent / 100
             r.setBackgroundColor(theme.getValue("panelBg"))
             r.addView(blk, FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = left })
             if (side != "off") {
@@ -457,7 +498,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         engine?.setSuggest(settings.separateSuggest)
         engine?.allowSlurs = settings.allowSlurs
         ai?.setAiLearn(aiLearnPath())   // 設定で変えた・学習のリセットで消された
-        qwerty?.glide = settings.glideEnabled   // グライド入力 (設定で変えた)
+        applyEffectiveWidth()   // 分割・実効幅・グライド (設定で変えた分を当て直す)
         if (settings.glideEnabled) ai?.glidePrepare(0)
         Suppressed.load(this)   // 設定の画面で戻した候補を読み直す
         UnknownWordLearner.learn = settings.learnUnknownWords
@@ -985,6 +1026,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             v?.visibility = if (v === shownV) View.VISIBLE else if (v === flick) View.INVISIBLE else View.GONE
             if (v === shownV) v?.invalidate()
         }
+        applyEffectiveWidth()
 
         val pending = input.pendingInferred
         if (pending != null && !input.pendingEditActive && input.inputState == InputHandler.InputState.IDLE) {

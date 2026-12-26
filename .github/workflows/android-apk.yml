@@ -51,7 +51,10 @@ jobs:
         run: python3 tools/fetch_ai_assets.py
       - name: Unit tests
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        # gradlew が git mode 100644 で exit 126 になったため (run 51957290340)
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -120,6 +123,7 @@ jobs:
           VERSION_SUFFIX: +${{ github.sha }}
         run: |
           export VERSION_SUFFIX="+$(echo $GITHUB_SHA | cut -c1-7)"
+          chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon
       - name: Verify APK (signature, permissions, version)
         run: |

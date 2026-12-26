@@ -77,7 +77,9 @@ class KeyboardView(
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (rowH * 4 + 8 * dp).toInt())
     }
 
-    private fun colW() = width / 5f
+    private fun colW() = width * SplitGeometry.flickColumnWidth(split)
+    private fun colCount() = if (split) 8 else 5
+    private fun isSide(c: Int) = c == 0 || c == colCount() - 1
 
     // ---------------------------------------------------------------- 表示
     private fun sideLabel(row: Int, col: Int): String = if (col == 0) when (row) {
@@ -114,17 +116,18 @@ class KeyboardView(
         big.textSize = 22 * dp * k
         small.textSize = 13 * dp * k
         hint.textSize = 10 * dp * k
-        for (r in 0 until 4) for (c in 0 until 5) {
-            rect.set(c * w + 3 * dp, 4 * dp + r * rowH + 3 * dp, (c + 1) * w - 3 * dp, 4 * dp + (r + 1) * rowH - 3 * dp)
+        for (r in 0 until 4) for (c in 0 until colCount()) {
+            val left = width * SplitGeometry.flickColumnLeft(c, split)
+            rect.set(left + 3 * dp, 4 * dp + r * rowH + 3 * dp, left + w - 3 * dp, 4 * dp + (r + 1) * rowH - 3 * dp)
             val active = r == activeRow && c == activeCol
-            val side = c == 0 || c == 4
-            val key = if (side) null else g.getOrNull(r)?.getOrNull(c - 1)
+            val side = isSide(c)
+            val key = if (side) null else g.getOrNull(r)?.getOrNull(SplitGeometry.flickLogicalCol(c, split) - 1)
             val special = side || key?.special == "dakuten" || key?.special == "case"
             keyPaint.color = theme.getValue(
                 when {
                     active && !side -> "accentSoft"
                     active -> "funcBg"
-                    c == 4 && r == 3 && h.inputState != InputHandler.InputState.IDLE -> "accent"
+                    c == colCount() - 1 && r == 3 && h.inputState != InputHandler.InputState.IDLE -> "accent"
                     special -> "specialBg"
                     else -> "keyBg"
                 },
@@ -135,7 +138,7 @@ class KeyboardView(
             if (key == null) {
                 val s = sideLabel(r, c)
                 val p = if (s.length > 1 && s != "◀" && s != "▶") small else big
-                p.color = theme.getValue(if (c == 4 && r == 3 && h.inputState != InputHandler.InputState.IDLE) "onAccent" else "textPrimary")
+                p.color = theme.getValue(if (c == colCount() - 1 && r == 3 && h.inputState != InputHandler.InputState.IDLE) "onAccent" else "textPrimary")
                 canvas.drawText(s, cx, cy - (p.descent() + p.ascent()) / 2, p)
                 continue
             }
@@ -173,12 +176,15 @@ class KeyboardView(
                 val i = e.actionIndex
                 activeId = e.getPointerId(i)
                 activeRow = ((e.getY(i) - 4 * dp) / rowH).toInt().coerceIn(0, 3)
-                activeCol = (e.getX(i) / colW()).toInt().coerceIn(0, 4)
+                // 分割時の中央ギャップはデッドゾーン (隣キーを発火させない)
+                activeCol = if (width > 0) SplitGeometry.flickColumnAt(e.getX(i) / width, split) ?: -1 else -1
                 startX = e.getX(i)
                 startY = e.getY(i)
                 flickDir = 0
-                haptic()
-                onDown(activeRow, activeCol)
+                if (activeCol >= 0) {
+                    haptic()
+                    onDown(activeRow, SplitGeometry.flickLogicalCol(activeCol, split))
+                }
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
@@ -213,7 +219,9 @@ class KeyboardView(
         stopRepeat()
         cancelLong()
         val i = e.findPointerIndex(activeId)
-        if (activeRow >= 0 && !longFired && i >= 0) onUp(activeRow, activeCol, dir(e.getX(i) - startX, e.getY(i) - startY))
+        if (activeRow >= 0 && activeCol >= 0 && !longFired && i >= 0) {
+            onUp(activeRow, SplitGeometry.flickLogicalCol(activeCol, split), dir(e.getX(i) - startX, e.getY(i) - startY))
+        }
         activeRow = -1
         activeCol = -1
         activeId = -1

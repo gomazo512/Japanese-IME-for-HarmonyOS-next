@@ -27,10 +27,12 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
     interface Host {
         val oneHanded: String        // "off" / "left" / "right"
         val floating: Boolean
+        val splitKeyboard: Boolean
         val themeLabel: String
         val clipHistory: List<ClipStore.Clip>
         fun toggleOneHanded(side: String)
         fun toggleFloating()
+        fun toggleSplit()
         fun cycleTheme()
         fun openApp(section: String?)
         fun showImePicker()
@@ -91,6 +93,7 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
             Triple("片手 (左)", host.oneHanded == "left") { host.toggleOneHanded("left") },
             Triple("片手 (右)", host.oneHanded == "right") { host.toggleOneHanded("right") },
             Triple("フローティング", host.floating) { host.toggleFloating() },
+            Triple("分割", host.splitKeyboard) { host.toggleSplit() },
             Triple("テーマ: ${host.themeLabel}", false) { host.cycleTheme() },
             Triple("辞書に登録", false) { host.openApp("dict") },
             Triple("アプリの設定", false) { host.openApp(null) },
@@ -110,7 +113,7 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
             out.add(r to t.third)
         }
         // クリップボード: 見出しと「固定以外を消す」
-        var y = 6 * dp + 2 * th + 6 * dp
+        var y = 6 * dp + ((tiles.size + cols - 1) / cols) * th + 6 * dp
         val clips = host.clipHistory
         text.textSize = 12 * dp
         text.color = theme.getValue("textSecondary")

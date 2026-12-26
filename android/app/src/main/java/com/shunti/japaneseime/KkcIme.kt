@@ -682,6 +682,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     // ---------------------------------------------------------------- MenuView.Host
     override val oneHanded get() = if (settings.floating) "off" else settings.oneHanded
     override val floating get() = settings.floating
+    override val splitKeyboard get() = settings.splitKeyboard
     override val themeLabel get() = listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
     override val clipHistory: List<ClipStore.Clip> get() = clipStore.list()
 
@@ -699,6 +700,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override fun toggleFloating() {
         settings.floating = !settings.floating
         rebuild()
+    }
+
+    override fun toggleSplit() {
+        settings.splitKeyboard = !settings.splitKeyboard
+        setInputView(onCreateInputView())   // メニューを開いたまま分割だけ切り替える
     }
 
     override fun cycleTheme() {

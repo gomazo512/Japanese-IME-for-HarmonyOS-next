@@ -2,6 +2,7 @@
 
 上流 `shuntilettuce/Japanese-IME-for-HarmonyOS-next` の公開フォーク。
 Mozkey Android の改修（分割レイアウト・左数字モード等）を、shunti既存機能を優先しながら適用する。
+分割キーボード: 画面幅600dp超でフリック（中央3列を左右重複）とQWERTY（g・v重複）を左右に分け、中央ギャップ20%はデッドゾーン。既定ON、⚙メニューと設定画面で切替。優先順位はフローティング＞片手＞分割＞幅%寄せ。QWERTY・記号・絵文字は幅%寄せに対して常に全幅。GODAN・パレット・メニュー・音声は分割せず全幅。分割時はグライド無効（設定保持）。
 
 - 作業ブランチ: `custom-20261226`
 - applicationId: `com.shunti.japaneseime.android.custom`（公式版と共存。設定・学習は引き継がれない）

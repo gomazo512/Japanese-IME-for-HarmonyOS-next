@@ -1,0 +1,133 @@
+name: Android APK
+
+# custom フォークの土台 CI: unit-test -> APK artifact。リリース公開は手動実行時のみ。
+on:
+  push:
+    branches: [custom-20261226]
+    paths:
+      - 'android/**'
+      - 'entry/src/main/cpp/**'
+      - 'desktop/windows/**'
+      - 'desktop/core/**'
+      - 'tools/ai_assets.json'
+      - 'tools/fetch_ai_assets.py'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  unit-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK platform 36 and NDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+      - name: Cache AI assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            entry/src/main/resources/rawfile/kkc_lex.bin
+            entry/src/main/resources/rawfile/kkc_model.bin
+            models
+          key: ai-assets-${{ hashFiles('tools/ai_assets.json') }}
+      - name: Fetch AI assets (SHA-256 verified)
+        run: python3 tools/fetch_ai_assets.py
+      - name: Unit tests
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shunti-android-unit-test-reports
+          path: android/app/build/reports/tests/
+          if-no-files-found: ignore
+
+  apk:
+    needs: unit-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK platform 36 and NDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+      - name: Cache AI assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            entry/src/main/resources/rawfile/kkc_lex.bin
+            entry/src/main/resources/rawfile/kkc_model.bin
+            models
+          key: ai-assets-${{ hashFiles('tools/ai_assets.json') }}
+      - name: Fetch AI assets (SHA-256 verified)
+        run: python3 tools/fetch_ai_assets.py
+      - name: Set up signing (only when secrets are registered)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/release.jks
+            cat > android/keystore.properties <<EOF
+          storeFile=release.jks
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+            echo "signing: release key from secrets"
+          else
+            echo "::warning::署名 secrets 未登録のため未署名APKになります (実機インストール不可)"
+          fi
+      - name: Build release APK
+        working-directory: android
+        env:
+          VERSION_SUFFIX: +${{ github.sha }}
+        run: |
+          export VERSION_SUFFIX="+$(echo $GITHUB_SHA | cut -c1-7)"
+          ./gradlew :app:assembleRelease --no-daemon
+      - name: Verify APK (signature, permissions, version)
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          echo "APK: $APK"
+          ls -l "$APK"
+          sha256sum "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | head -5
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$APK" || true
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" || echo "unsigned APK"
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: shunti-android-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+  release:
+    # リリース公開は手動実行 (workflow_dispatch) のときだけ。push では公開しない。
+    if: github.event_name == 'workflow_dispatch'
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: shunti-android-apk
+          path: apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-custom-${{ github.run_number }}-${{ github.run_attempt }}" apk/*.apk \
+            --repo "${{ github.repository }}" \
+            --title "shunti IME (custom) Android build ${{ github.run_number }}" \
+            --notes "custom フォークの手動リリース。辞書部分は CC BY-SA 4.0 (帰属・シェアアライク維持)。"

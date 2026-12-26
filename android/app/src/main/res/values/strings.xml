@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">shunti IME</string>
-    <string name="ime_name">shunti IME</string>
+    <string name="app_name">shunti IME (custom)</string>
+    <string name="ime_name">shunti IME (custom)</string>
 </resources>

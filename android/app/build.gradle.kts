@@ -23,11 +23,11 @@ android {
     defaultConfig {
         // AppGallery では HarmonyOS 版 (bundleName com.shunti.japaneseime) と同じ名前を使えないので .android を足す。
         // コードの中の名前 (namespace・Kotlin のパッケージ・JNI の関数名) は com.shunti.japaneseime のまま
-        applicationId = "com.shunti.japaneseime.android"
+        applicationId = "com.shunti.japaneseime.android.custom" // custom フォーク: 公式版と共存するため変更 (namespace/JNI は不変)
         minSdk = 26
         targetSdk = 36
         versionCode = 15
-        versionName = "1.4.0"
+        versionName = "1.4.0" + (System.getenv("VERSION_SUFFIX") ?: "") // CI では +<コミット7桁> を注入し旧APK混入を切り分ける
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     // リリースの署名: android/keystore.properties (git には入れない) があれば使う

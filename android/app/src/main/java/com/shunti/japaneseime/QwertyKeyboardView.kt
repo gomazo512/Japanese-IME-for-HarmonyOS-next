@@ -163,6 +163,12 @@ class QwertyKeyboardView(
     }
 
     private fun rows(): List<List<Key>> {
+        if (split) {
+            val modeLabel = if (kana) "あA" else "Aあ"
+            val space = if (!kana) "space" else h.spaceLabel("空白")
+            return SplitGeometry.qwertySplitRows(kana, modeLabel, space, h.enterLabel(), if (shift == 2) "⇪" else "⇧")
+                .map { row -> row.map { Key(it.label, it.action, it.weight) } }
+        }
         val r = tables.QWERTY_ROWS
         val row1 = if (kana) r[1] else tables.QWERTY_ROW1_ALPHANUMERIC
         fun letters(l: List<String>) = l.map { Key(it, "char:$it") }
@@ -195,7 +201,7 @@ class QwertyKeyboardView(
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), keyPaint)
         val rs = rows()
         val rowH = (height - 8 * dp) / rs.size
-        val unit = width / 10f
+        val unit = width / if (split) SplitGeometry.QWERTY_SPLIT_TOTAL else 10f
         val fit = fitScale(unit - 5 * dp, rowH - 6 * dp, 31 * dp, 61 * dp)   // 基準は幅 360dp・高さ 100% のキー (KeyboardView の fitScale)
         val out = ArrayList<Pair<Key, RectF>>()
         for ((ri, row) in rs.withIndex()) {
@@ -203,6 +209,7 @@ class QwertyKeyboardView(
             var x = (width - total * unit) / 2   // 9 字の段は真ん中に寄せる
             val top = 4 * dp + ri * rowH
             for (k in row) {
+                if (k.action == "gap") { x += k.w * unit; continue }   // 中央ギャップ: 描かず当たり判定にも入れない
                 val r = RectF(x, top, x + k.w * unit, top + rowH)
                 out.add(k to r)
                 rect.set(r.left + 2.5f * dp, r.top + 3 * dp, r.right - 2.5f * dp, r.bottom - 3 * dp)
@@ -245,7 +252,7 @@ class QwertyKeyboardView(
                 val i = e.actionIndex
                 activeId = e.getPointerId(i)
                 pressed = keyAt(e.getX(i), e.getY(i))
-                if (e.actionMasked == MotionEvent.ACTION_DOWN && glide) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN && glide && !split) {   // 分割時はギャップを跨げないのでグライド無効 (設定は保持)
                     resetGlide()
                     gTrack = onGlideKey(e.getX(i), e.getY(i))
                     gPts = arrayListOf(e.getX(i), e.getY(i))

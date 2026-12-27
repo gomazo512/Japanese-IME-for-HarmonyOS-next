@@ -185,20 +185,24 @@ class MainActivity : Activity() {
         col.addView(text("端末の「タッチ時の振動」の設定に関係なく鳴ります。", 12f, secondary = true))
 
         section("見た目")
+        // 高さ・幅・位置・分割ギャップはカバー/メイン画面別に記憶する。ここでは開いている画面の値を編集する
+        val sc = SizeAdjust.screenClass(resources.configuration.screenWidthDp)
+        val scLabel = " (${SizeAdjust.screenLabel(sc)})"
+        col.addView(text("キーボードの高さ・幅・位置は、カバー画面とメイン画面で別々に覚えます。いまは${SizeAdjust.screenLabel(sc)}の値を編集しています。", 12f, secondary = true))
         col.addView(text("テーマ", 14f, secondary = true))
         col.addView(radios(listOf("端末に合わせる", "ライト", "ダーク"), settings.theme) { settings.theme = it })
         val hLabel = text("", 14f, secondary = true)
-        fun showH(v: Int) { hLabel.text = "キーボードの高さ  $v%" }
-        showH(settings.heightPercent)
+        fun showH(v: Int) { hLabel.text = "キーボードの高さ$scLabel  $v%" }
+        showH(settings.heightPercentFor(sc))
         col.addView(hLabel, lp(top = 12))
         col.addView(SeekBar(this).apply {
             max = (Settings.HEIGHT_MAX - Settings.HEIGHT_MIN) / 5
-            progress = (settings.heightPercent - Settings.HEIGHT_MIN) / 5
+            progress = (settings.heightPercentFor(sc) - Settings.HEIGHT_MIN) / 5
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
                     val v = Settings.HEIGHT_MIN + p * 5
                     showH(v)
-                    if (fromUser) settings.heightPercent = v
+                    if (fromUser) settings.setHeightPercent(sc, v)
                 }
                 override fun onStartTrackingTouch(s: SeekBar) {}
                 override fun onStopTrackingTouch(s: SeekBar) {}
@@ -207,9 +211,12 @@ class MainActivity : Activity() {
         col.addView(slider("キーボードの下の余白 (画面下のボタンと重なるとき)", "dp", 0, 48, 4, settings.bottomExtraDp) {
             settings.bottomExtraDp = it
         }, lp(top = 8))
-        col.addView(slider("キーボードの幅", "%", Settings.WIDTH_MIN, 100, 5, settings.widthPercent) { settings.widthPercent = it }, lp(top = 8))
-        col.addView(slider("キーボードの位置 (0 = 左、50 = 真ん中、100 = 右)", "", 0, 100, 10, settings.offsetPercent) {
-            settings.offsetPercent = it
+        col.addView(slider("キーボードの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.widthPercentFor(sc)) { settings.setWidthPercent(sc, it) }, lp(top = 8))
+        col.addView(slider("キーボードの位置$scLabel (0 = 左、50 = 真ん中、100 = 右)", "", 0, 100, 10, settings.offsetPercentFor(sc)) {
+            settings.setOffsetPercent(sc, it)
+        }, lp(top = 8))
+        col.addView(slider("分割の中央の空き (メイン画面)", "%", Settings.GAP_MIN, Settings.GAP_MAX, 1, settings.gapPercentFor(SizeAdjust.ScreenClass.MAIN)) {
+            settings.setGapPercent(SizeAdjust.ScreenClass.MAIN, it)
         }, lp(top = 8))
         col.addView(text("片手モード", 14f, secondary = true), lp(top = 12))
         col.addView(radios(listOf("オフ", "左手", "右手"), listOf("off", "left", "right").indexOf(settings.oneHanded).coerceAtLeast(0)) {

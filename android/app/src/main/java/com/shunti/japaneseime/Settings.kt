@@ -38,10 +38,24 @@ class Settings(context: Context) {
         get() = p.getInt("theme", 0)
         set(v) = p.edit().putInt("theme", v).apply()
 
-    /** キーボードの高さ (100 = 標準) */
-    var heightPercent: Int
-        get() = p.getInt("heightPercent", 100)
-        set(v) = p.edit().putInt("heightPercent", v).apply()
+    /** キーボードの高さ (100 = 標準)。カバー/メイン画面別に記憶し、固有値が無ければ共通値へフォールバック */
+    fun heightPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("heightPercent", sc, 100)
+    fun setHeightPercent(sc: SizeAdjust.ScreenClass, v: Int) = putIntFor("heightPercent", sc, v)
+
+    private fun intFor(base: String, sc: SizeAdjust.ScreenClass, default: Int): Int = SizeAdjust.resolve(
+        if (p.contains(SizeAdjust.key(base, sc))) p.getInt(SizeAdjust.key(base, sc), default) else null,
+        if (p.contains(base)) p.getInt(base, default) else null,
+        default,
+    )
+    private fun putIntFor(base: String, sc: SizeAdjust.ScreenClass, v: Int) =
+        p.edit().putInt(SizeAdjust.key(base, sc), v).apply()
+    private fun floatFor(base: String, sc: SizeAdjust.ScreenClass, default: Float): Float = SizeAdjust.resolve(
+        if (p.contains(SizeAdjust.key(base, sc))) p.getFloat(SizeAdjust.key(base, sc), default) else null,
+        if (p.contains(base)) p.getFloat(base, default) else null,
+        default,
+    )
+    private fun putFloatFor(base: String, sc: SizeAdjust.ScreenClass, v: Float) =
+        p.edit().putFloat(SizeAdjust.key(base, sc), v).apply()
 
     /** キーボードの下の余白 (dp)。画面下のボタンとキーが重なる端末で足す */
     var bottomExtraDp: Int
@@ -152,13 +166,15 @@ class Settings(context: Context) {
         get() = p.getBoolean("numericPad", false)
         set(v) = p.edit().putBoolean("numericPad", v).apply()
 
-    /** キーボードの幅 (100 = 画面いっぱい) と左右の位置 (0 = 左寄せ, 50 = 真ん中, 100 = 右寄せ) */
-    var widthPercent: Int
-        get() = p.getInt("widthPercent", 100)
-        set(v) = p.edit().putInt("widthPercent", v).apply()
-    var offsetPercent: Int
-        get() = p.getInt("offsetPercent", 50)
-        set(v) = p.edit().putInt("offsetPercent", v).apply()
+    /** キーボードの幅 (100 = 画面いっぱい) と左右の位置 (0 = 左寄せ, 50 = 真ん中, 100 = 右寄せ)。画面別記憶 */
+    fun widthPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("widthPercent", sc, 100)
+    fun setWidthPercent(sc: SizeAdjust.ScreenClass, v: Int) = putIntFor("widthPercent", sc, v)
+    fun offsetPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("offsetPercent", sc, 50)
+    fun setOffsetPercent(sc: SizeAdjust.ScreenClass, v: Int) = putIntFor("offsetPercent", sc, v)
+
+    /** 分割の中央ギャップ (全幅に対する%、既定20、10〜35)。メイン画面でのみ実質有効。画面別記憶の形に揃える */
+    fun gapPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("gapPercent", sc, GAP_DEFAULT).coerceIn(GAP_MIN, GAP_MAX)
+    fun setGapPercent(sc: SizeAdjust.ScreenClass, v: Int) = putIntFor("gapPercent", sc, v.coerceIn(GAP_MIN, GAP_MAX))
 
     /** 片手モード: "off" / "left" / "right" */
     var oneHanded: String
@@ -174,12 +190,10 @@ class Settings(context: Context) {
     var floating: Boolean
         get() = p.getBoolean("floating", false)
         set(v) = p.edit().putBoolean("floating", v).apply()
-    var floatX: Float
-        get() = p.getFloat("floatX", 0.12f)
-        set(v) = p.edit().putFloat("floatX", v).apply()
-    var floatY: Float
-        get() = p.getFloat("floatY", 0.45f)
-        set(v) = p.edit().putFloat("floatY", v).apply()
+    fun floatXFor(sc: SizeAdjust.ScreenClass): Float = floatFor("floatX", sc, 0.12f)
+    fun setFloatX(sc: SizeAdjust.ScreenClass, v: Float) = putFloatFor("floatX", sc, v)
+    fun floatYFor(sc: SizeAdjust.ScreenClass): Float = floatFor("floatY", sc, 0.45f)
+    fun setFloatY(sc: SizeAdjust.ScreenClass, v: Float) = putFloatFor("floatY", sc, v)
 
     fun isDark(context: Context): Boolean = when (theme) {
         1 -> false
@@ -195,6 +209,9 @@ class Settings(context: Context) {
         const val WIDTH_MIN = 60
         const val ONE_HAND_PERCENT = 80   // 片手モードの幅
         const val FLOAT_PERCENT = 72      // フローティングの幅
+        const val GAP_MIN = 10            // 分割ギャップの下限 (%)
+        const val GAP_MAX = 35            // 分割ギャップの上限 (%)
+        const val GAP_DEFAULT = 20
     }
 }
 

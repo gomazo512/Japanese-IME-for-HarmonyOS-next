@@ -169,8 +169,15 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override fun onEvaluateFullscreenMode() = false
 
     // ---------------------------------------------------------------- 画面の組み立て
+    /** いまの画面クラス (カバー600dp以下/メイン601dp以上)。高さ・幅・位置・ギャップ・フローティング位置は画面別記憶 */
+    private fun screenClass() = SizeAdjust.screenClass(resources.configuration.screenWidthDp)
+    private fun heightPercent() = settings.heightPercentFor(screenClass())
+    private fun widthPercent() = settings.widthPercentFor(screenClass())
+    private fun offsetPercent() = settings.offsetPercentFor(screenClass())
+    private fun gapPercent() = settings.gapPercentFor(screenClass())
+
     private fun sig() = listOf(
-        settings.isDark(this), settings.heightPercent, settings.flickHints, settings.widthPercent, settings.offsetPercent, settings.bottomExtraDp,
+        settings.isDark(this), screenClass(), heightPercent(), settings.flickHints, widthPercent(), offsetPercent(), gapPercent(), settings.bottomExtraDp,
         settings.oneHanded, settings.floating, settings.splitKeyboard, resources.configuration.orientation, resources.configuration.screenWidthDp,
     ).joinToString("/")
 
@@ -193,7 +200,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     private fun effectiveWidth() = SplitGeometry.effectiveWidth(
         currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
-        settings.widthPercent, settings.offsetPercent, if (settings.floating) "off" else settings.oneHanded, settings.floating,
+        widthPercent(), offsetPercent(), if (settings.floating) "off" else settings.oneHanded, settings.floating,
     )
 
     /**
@@ -235,7 +242,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val floating = settings.floating
         val side = if (floating) "off" else settings.oneHanded
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val scale = settings.heightPercent / 100f * (if (floating) 0.85f else 1f)
+        val scale = heightPercent() / 100f * (if (floating) 0.85f else 1f)
         // 1 行の高さ (設定の 100% のとき)。以前の 120% を標準にした (前の標準は低すぎた)
         val rowH = (if (landscape) 53 else 67) * dp * scale
         val kbH = rowH * 4 + 8 * dp
@@ -418,8 +425,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             return
         }
         val lp = b.layoutParams as FrameLayout.LayoutParams
-        lp.leftMargin = (settings.floatX * r.width).toInt().coerceIn(0, maxOf(0, r.width - b.width))
-        lp.topMargin = (settings.floatY * r.height).toInt().coerceIn(0, maxOf(0, r.height - b.height))
+        lp.leftMargin = (settings.floatXFor(screenClass()) * r.width).toInt().coerceIn(0, maxOf(0, r.width - b.width))
+        lp.topMargin = (settings.floatYFor(screenClass()) * r.height).toInt().coerceIn(0, maxOf(0, r.height - b.height))
         b.layoutParams = lp
     }
 
@@ -467,8 +474,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                     }
                     b.alpha = 1f
                     if (r.width > 0 && r.height > 0) {
-                        settings.floatX = lp.leftMargin.toFloat() / r.width
-                        settings.floatY = lp.topMargin.toFloat() / r.height
+                        settings.setFloatX(screenClass(), lp.leftMargin.toFloat() / r.width)
+                        settings.setFloatY(screenClass(), lp.topMargin.toFloat() / r.height)
                     }
                 }
             }

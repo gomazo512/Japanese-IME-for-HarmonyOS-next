@@ -22,10 +22,11 @@ class SplitGeometryTest {
     }
 
     @Test fun effectiveWidthMatrix() {
-        // 分割が効く画面: 塊は全幅、フリックとQWERTYだけ左右分割
+        // 分割が効く画面: 塊は全幅、フリック・QWERTY・⚙メニューは左右分割
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.FLICK))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY))
-        for (m in listOf(SplitGeometry.Mode.GODAN, SplitGeometry.Mode.SYMBOL, SplitGeometry.Mode.EMOJI, SplitGeometry.Mode.MENU, SplitGeometry.Mode.VOICE)) {
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.MENU))
+        for (m in listOf(SplitGeometry.Mode.GODAN, SplitGeometry.Mode.SYMBOL, SplitGeometry.Mode.EMOJI, SplitGeometry.Mode.VOICE)) {
             assertEquals(m.name, SplitGeometry.EffectiveWidth(100, 50, false), eff(m))
         }
         // 狭い画面 (カバー): QWERTY・記号・絵文字は全幅、それ以外は幅%寄せ
@@ -37,7 +38,10 @@ class SplitGeometryTest {
         // 分割OFFの広い画面も同じ
         assertEquals(SplitGeometry.EffectiveWidth(75, 0, false), eff(SplitGeometry.Mode.FLICK, splitKeyboard = false))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, splitKeyboard = false))
-        // 片手・フローティングが分割と全幅化より優先
+        // 片手・フローティングが分割と全幅化より優先 (⚙メニューも塊ごとキーボードと同じ側へ寄る)
+        assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.MENU, oneHanded = "left"))
+        assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.MENU, oneHanded = "right"))
+        assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.MENU, floating = true))
         assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left"))
         assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.FLICK, oneHanded = "right"))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.QWERTY, floating = true))
@@ -96,6 +100,31 @@ class SplitGeometryTest {
             assertEquals(listOf(1, 1, 1, 1, 0), rows.map { row -> row.count { it.action == "gap" } })
             assertTrue("space" in actions && "mode" in actions && "symbol" in actions && "enter" in actions)
         }
+    }
+
+    @Test fun menuSplitGeometry() {
+        for (gap in listOf(10, 20, 35)) {
+            val g = gap / 100f
+            val block = (1f - g) / 2f
+            assertEquals(block.toDouble(), SplitGeometry.menuBlockWidth(true, gap).toDouble(), 1e-6)
+            // タイル4列はギャップを跨がず、左2列=左ブロック・右2列=右ブロックに収まる
+            for (c in 0..3) {
+                val left = SplitGeometry.menuColumnLeft(c, true, gap)
+                val right = left + SplitGeometry.menuColumnWidth(true, gap)
+                assertTrue("gap$gap col$c", right <= block + 1e-6f || left >= block + g - 1e-6f)
+            }
+            assertEquals(0.0, SplitGeometry.menuColumnLeft(0, true, gap).toDouble(), 1e-6)
+            assertEquals(1.0, (SplitGeometry.menuColumnLeft(3, true, gap) + SplitGeometry.menuColumnWidth(true, gap)).toDouble(), 1e-6)
+            // クリップボード2列も同じブロック境界
+            assertEquals(0.0, SplitGeometry.menuClipColumnLeft(0, true, gap).toDouble(), 1e-6)
+            assertEquals((block + g).toDouble(), SplitGeometry.menuClipColumnLeft(1, true, gap).toDouble(), 1e-6)
+            assertEquals(1.0, (SplitGeometry.menuClipColumnLeft(1, true, gap) + SplitGeometry.menuClipColumnWidth(true, gap)).toDouble(), 1e-6)
+        }
+        // 非分割は従来どおり (タイル4等分、クリップボードは全幅1列)
+        assertEquals(0.25, SplitGeometry.menuColumnWidth(false).toDouble(), 1e-6)
+        assertEquals(0.5, SplitGeometry.menuColumnLeft(2, false).toDouble(), 1e-6)
+        assertEquals(1.0, SplitGeometry.menuClipColumnWidth(false).toDouble(), 1e-6)
+        assertEquals(0.0, SplitGeometry.menuClipColumnLeft(0, false).toDouble(), 1e-6)
     }
 
     @Test fun gapVariableGeometry() {

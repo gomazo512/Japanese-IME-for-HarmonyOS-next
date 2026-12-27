@@ -239,6 +239,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         flick?.leftNumberToggle = input.leftNumberToggleVisible
         qwerty?.split = eff.split && currentMode() == SplitGeometry.Mode.QWERTY
         qwerty?.glide = settings.glideEnabled && qwerty?.split != true
+        // ⚙メニューも分割時は左右分割。片手・フローティング中は eff.split=false で、塊ごと寄せ・窓内になる
+        menu?.split = eff.split && currentMode() == SplitGeometry.Mode.MENU
+        menu?.gapPercent = gapPercent()
         updateAdjustBar()
         val b = block ?: return
         val screenW = resources.displayMetrics.widthPixels

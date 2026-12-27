@@ -32,8 +32,9 @@ object SplitGeometry {
         if (floating) return EffectiveWidth(floatWidthPercent.coerceIn(Settings.WIDTH_MIN, 100), 50, false)
         if (oneHanded != "off") return EffectiveWidth(oneHandWidthPercent.coerceIn(Settings.WIDTH_MIN, 100), if (oneHanded == "left") 0 else 100, false)
         if (splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating)) {
-            // 分割が効く画面では塊は全幅。左右に分けるのはフリックとQWERTYだけ (GODAN・パレット・メニュー・音声は全幅のまま)
-            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.QWERTY)
+            // 分割が効く画面では塊は全幅。左右に分けるのはフリック・QWERTY・⚙メニュー (GODAN・パレット・音声は全幅のまま)
+            // 片手・フローティング中は上の分岐で塊ごと寄せ・窓内になるので、メニューもキーボードと同じ側に寄る
+            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.QWERTY || mode == Mode.MENU)
         }
         if (mode == Mode.QWERTY || mode == Mode.SYMBOL || mode == Mode.EMOJI) return EffectiveWidth(100, 50, false)
         return EffectiveWidth(widthPercent, offsetPercent, false)
@@ -78,6 +79,32 @@ object SplitGeometry {
         displayCol in 1..3 -> displayCol
         else -> displayCol - 3
     }
+
+    // ---------------------------------------------------------------- ⚙メニュー分割
+    // タイルは4列のまま、中央2列の間にギャップを入れて左右ブロック (各2列) に振り分ける。
+    // クリップボードは左右2列 (左→右の順に並べ、スクロールは共通)。ギャップには何も置かない。
+
+    /** メニューの左右ブロック1つ分の幅 (全幅に対する割合)。非分割は全幅 */
+    fun menuBlockWidth(split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float =
+        if (!split) 1f else (1f - gapFraction(gapPercent)) / 2f
+
+    /** タイル列 (0..3) の左端 (全幅に対する割合) */
+    fun menuColumnLeft(col: Int, split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float {
+        if (!split) return col / 4f
+        val colW = menuColumnWidth(true, gapPercent)
+        return col * colW + if (col >= 2) gapFraction(gapPercent) else 0f
+    }
+
+    /** タイル列の幅 (全幅に対する割合) */
+    fun menuColumnWidth(split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float =
+        if (!split) 1f / 4f else (1f - gapFraction(gapPercent)) / 4f
+
+    /** クリップボード列 (分割時0=左・1=右、非分割は0のみ) の左端 (全幅に対する割合) */
+    fun menuClipColumnLeft(col: Int, split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float =
+        if (!split || col == 0) 0f else menuBlockWidth(true, gapPercent) + gapFraction(gapPercent)
+
+    /** クリップボード列の幅 (全幅に対する割合) */
+    fun menuClipColumnWidth(split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float = menuBlockWidth(split, gapPercent)
 
     // ---------------------------------------------------------------- QWERTY分割
     /** キー1つ分。action="gap" は中央ギャップ (描かず、当たり判定にも入れない) */

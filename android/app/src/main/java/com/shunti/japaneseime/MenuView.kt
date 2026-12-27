@@ -50,6 +50,12 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
         set(v) { field = v; invalidate() }
     var totalH = 0f
 
+    /** 分割表示 (タイルとクリップボードを左右ブロックへ振り分け、中央ギャップには何も置かない)。KkcIme が決める */
+    var split = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var gapPercent = SplitGeometry.GAP_DEFAULT_PERCENT
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     private val dp = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = JpFont.get(context) }
@@ -103,10 +109,11 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
             Triple("閉じる", false) { host.closeMenu() },
         )
         val cols = 4
-        val tw = (width - 8 * dp) / cols
+        val usableW = width - 8 * dp
+        val tw = usableW * SplitGeometry.menuColumnWidth(split, gapPercent)
         val th = 46 * dp
         for ((i, t) in tiles.withIndex()) {
-            val l = 4 * dp + (i % cols) * tw
+            val l = 4 * dp + usableW * SplitGeometry.menuColumnLeft(i % cols, split, gapPercent)
             val top = 6 * dp + (i / cols) * th
             val r = RectF(l + 3 * dp, top + 3 * dp, l + tw - 3 * dp, top + th - 3 * dp)
             paint.color = theme.getValue(if (r == pressed) "funcBg" else if (t.second) "accentSoft" else "specialBg")
@@ -114,13 +121,12 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
             label(canvas, t.first, r, 13f, if (t.second) "accentStrong" else "textPrimary", center = true)
             out.add(r to t.third)
         }
-        // クリップボード: 見出しと「固定以外を消す」
+        // クリップボード: 見出しと「固定以外を消す」(分割時は見出しは左ブロック、「消す」は右ブロックの右端)
         var y = 6 * dp + ((tiles.size + cols - 1) / cols) * th + 6 * dp
         val clips = host.clipHistory
-        text.textSize = 12 * dp
-        text.color = theme.getValue("textSecondary")
-        text.textAlign = Paint.Align.LEFT
-        canvas.drawText("クリップボード (タップで貼り付け・長押しで見る)", 10 * dp, y + 16 * dp, text)
+        val headRight = if (split) 4 * dp + usableW * SplitGeometry.menuBlockWidth(true, gapPercent) else width - 100 * dp
+        label(canvas, "クリップボード (タップで貼り付け・長押しで見る)",
+            RectF(10 * dp, y, headRight, y + 28 * dp), 12f, "textSecondary", center = false)
         if (clips.any { !it.pinned }) {
             val r = RectF(width - 96 * dp, y + 1 * dp, width - 6 * dp, y + 25 * dp)
             paint.color = theme.getValue(if (r == pressed) "funcBg" else "specialBg")
@@ -131,21 +137,25 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
         y += 28 * dp
         listTop = y
         if (clips.isEmpty()) {
-            text.textSize = 12 * dp
-            text.color = theme.getValue("textSecondary")
-            text.textAlign = Paint.Align.LEFT
-            canvas.drawText("コピーした文・画像・動画がここに出ます", 10 * dp, y + 18 * dp, text)
+            label(canvas, "コピーした文・画像・動画がここに出ます",
+                RectF(10 * dp, y, headRight, y + 28 * dp), 12f, "textSecondary", center = false)
         }
         val rowH = 52 * dp
-        maxScroll = maxOf(0f, clips.size * rowH + 4 * dp - (height - listTop))
+        // 分割時は左右2列に左→右の順で並べる (行数は半分、スクロールは共通)
+        val clipCols = if (split) 2 else 1
+        val clipRows = (clips.size + clipCols - 1) / clipCols
+        maxScroll = maxOf(0f, clipRows * rowH + 4 * dp - (height - listTop))
         scrollY0 = scrollY0.coerceIn(0f, maxScroll)
         canvas.save()
         canvas.clipRect(0f, listTop, width.toFloat(), height.toFloat())
-        var ry = listTop - scrollY0
-        for (c in clips) {
-            if (ry + rowH < listTop) { ry += rowH; continue }
+        val clipUsableW = width - 12 * dp
+        for ((i, c) in clips.withIndex()) {
+            val ry = listTop - scrollY0 + (i / clipCols) * rowH
+            if (ry + rowH < listTop) continue
             if (ry > height) break
-            val r = RectF(6 * dp, ry + 2 * dp, width - 6 * dp, ry + rowH - 2 * dp)
+            val col = i % clipCols
+            val rl = 6 * dp + clipUsableW * SplitGeometry.menuClipColumnLeft(col, split, gapPercent)
+            val r = RectF(rl, ry + 2 * dp, rl + clipUsableW * SplitGeometry.menuClipColumnWidth(split, gapPercent), ry + rowH - 2 * dp)
             paint.color = theme.getValue(if (r == pressed) "funcBg" else "keyBg")
             canvas.drawRoundRect(r, 8 * dp, 8 * dp, paint)
             var left = r.left + 10 * dp
@@ -167,9 +177,8 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
             val vis = RectF(r.left, maxOf(r.top, listTop), r.right, r.bottom)
             if (vis.height() > 8 * dp) {
                 out.add(r to { host.pasteClip(c) })
-                outLong.add(r to { openPreview(c, r.centerY()) })
+                outLong.add(r to { openPreview(c, r.centerX(), r.centerY()) })
             }
-            ry += rowH
         }
         canvas.restore()
         preview?.let {   // 長押しのポップアップ: 一覧の上に重ねる (画面は替えない)。外を押すと閉じる
@@ -199,8 +208,10 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
     }
 
     private var popupAt = 0f   // 長押しした行の縦の真ん中 (ポップアップをその近くに出す)
+    private var popupAtX = 0f  // 長押しした行の横の真ん中 (分割時は押した側のブロックに寄せる)
 
-    private fun openPreview(c: ClipStore.Clip, at: Float) {
+    private fun openPreview(c: ClipStore.Clip, atX: Float, at: Float) {
+        popupAtX = atX
         popupAt = at
         preview = c
         previewBmp = host.clipPreview(c)
@@ -219,7 +230,8 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
         val pad = 8 * dp
         val bmp = previewBmp
         val maxBody = height * 0.55f
-        val cw = minOf(width - 24 * dp, 360 * dp)
+        // 分割時はカードもブロック幅の中に収める (中央ギャップを跨がない)
+        val cw = minOf(width * SplitGeometry.menuBlockWidth(split, gapPercent) - 24 * dp, 360 * dp)
         // 見本の高さ
         val bodyH: Float
         var lay: StaticLayout? = null
@@ -237,7 +249,7 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
         }
         val infoH = if (c.kind != 0) 16 * dp else 0f
         val ch = pad + bodyH + infoH + pad + btnH + pad
-        val left = (width - cw) / 2
+        val left = (popupAtX - cw / 2).coerceIn(6 * dp, maxOf(6 * dp, width - cw - 6 * dp))
         val top = (popupAt - ch / 2).coerceIn(6 * dp, maxOf(6 * dp, height - ch - 6 * dp))
         val card = RectF(left, top, left + cw, top + ch)
         paint.color = theme.getValue("panelBg")

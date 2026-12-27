@@ -34,6 +34,8 @@ class KeyboardView(
     var hints = true   // フリックの上下左右の小さい字を出すか (設定)
     var split = false  // 分割表示 (8列+中央ギャップ)。KkcIme が画面幅と設定から決める
         set(v) { if (field != v) { field = v; invalidate() } }
+    var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
+        set(v) { if (field != v) { field = v; invalidate() } }
     var leftNumber = false  // 左数字表示 (左3列を数字表に差し替え)。KkcIme が決める
         set(v) { if (field != v) { field = v; invalidate() } }
     var leftNumberToggle = false  // ↔入口の表示 (左数字OFFでも入口として出す)。KkcIme が決める
@@ -92,7 +94,7 @@ class KeyboardView(
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (rowH * 4 + 8 * dp).toInt())
     }
 
-    private fun colW() = width * SplitGeometry.flickColumnWidth(split)
+    private fun colW() = width * SplitGeometry.flickColumnWidth(split, gapPercent)
     private fun colCount() = if (split) 8 else 5
     private fun isSide(c: Int) = c == 0 || c == colCount() - 1
 
@@ -131,7 +133,7 @@ class KeyboardView(
         small.textSize = 13 * dp * k
         hint.textSize = 10 * dp * k
         for (r in 0 until 4) for (c in 0 until colCount()) {
-            val left = width * SplitGeometry.flickColumnLeft(c, split)
+            val left = width * SplitGeometry.flickColumnLeft(c, split, gapPercent)
             rect.set(left + 3 * dp, 4 * dp + r * rowH + 3 * dp, left + w - 3 * dp, 4 * dp + (r + 1) * rowH - 3 * dp)
             val active = r == activeRow && c == activeCol
             val side = isSide(c)
@@ -191,7 +193,7 @@ class KeyboardView(
                 activeId = e.getPointerId(i)
                 activeRow = ((e.getY(i) - 4 * dp) / rowH).toInt().coerceIn(0, 3)
                 // 分割時の中央ギャップはデッドゾーン (隣キーを発火させない)
-                activeCol = if (width > 0) SplitGeometry.flickColumnAt(e.getX(i) / width, split) ?: -1 else -1
+                activeCol = if (width > 0) SplitGeometry.flickColumnAt(e.getX(i) / width, split, gapPercent) ?: -1 else -1
                 startX = e.getX(i)
                 startY = e.getY(i)
                 flickDir = 0

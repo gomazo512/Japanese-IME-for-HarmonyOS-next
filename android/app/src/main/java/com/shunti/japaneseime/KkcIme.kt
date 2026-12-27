@@ -210,6 +210,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun applyEffectiveWidth() {
         val eff = effectiveWidth()
         flick?.split = eff.split && currentMode() == SplitGeometry.Mode.FLICK
+        flick?.gapPercent = gapPercent()
+        qwerty?.gapPercent = gapPercent()
         // 左数字: 分割が効く画面かどうかを渡し、表示フラグを合わせる (状態自体は InputHandler が保持)
         input.updateLeftNumberEligible(
             SplitGeometry.splitEligible(

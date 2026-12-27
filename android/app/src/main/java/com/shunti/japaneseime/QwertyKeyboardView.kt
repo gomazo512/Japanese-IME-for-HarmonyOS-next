@@ -29,6 +29,7 @@ class QwertyKeyboardView(
         set(v) { field = v; invalidate() }
     var totalH = 0f
     var split = false  // 分割表示 (中央ギャップ)。KkcIme が画面幅と設定から決める
+    var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
         set(v) { if (field != v) { field = v; invalidate() } }
 
     private val dp = resources.displayMetrics.density
@@ -166,7 +167,7 @@ class QwertyKeyboardView(
         if (split) {
             val modeLabel = if (kana) "あA" else "Aあ"
             val space = if (!kana) "space" else h.spaceLabel("空白")
-            return SplitGeometry.qwertySplitRows(kana, modeLabel, space, h.enterLabel(), if (shift == 2) "⇪" else "⇧")
+            return SplitGeometry.qwertySplitRows(kana, modeLabel, space, h.enterLabel(), if (shift == 2) "⇪" else "⇧", gapPercent)
                 .map { row -> row.map { Key(it.label, it.action, it.weight) } }
         }
         val r = tables.QWERTY_ROWS
@@ -201,7 +202,7 @@ class QwertyKeyboardView(
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), keyPaint)
         val rs = rows()
         val rowH = (height - 8 * dp) / rs.size
-        val unit = width / if (split) SplitGeometry.QWERTY_SPLIT_TOTAL else 10f
+        val unit = width / if (split) SplitGeometry.qwertySplitTotal(gapPercent) else 10f
         val fit = fitScale(unit - 5 * dp, rowH - 6 * dp, 31 * dp, 61 * dp)   // 基準は幅 360dp・高さ 100% のキー (KeyboardView の fitScale)
         val out = ArrayList<Pair<Key, RectF>>()
         for ((ri, row) in rs.withIndex()) {

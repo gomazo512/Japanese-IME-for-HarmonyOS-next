@@ -7,7 +7,7 @@ package com.shunti.japaneseime
  */
 object SplitGeometry {
     const val SPLIT_MIN_WIDTH_DP = 600   // これを超えたら分割 (600ちょうどは分割なし)
-    const val GAP_FRACTION = 0.20f       // 中央ギャップは全幅の20%
+    const val GAP_DEFAULT_PERCENT = 20   // 中央ギャップ既定 (全幅に対する%、10〜35で可変)
 
     enum class Mode { FLICK, QWERTY, GODAN, SYMBOL, EMOJI, MENU, VOICE }
 
@@ -38,25 +38,33 @@ object SplitGeometry {
     }
 
     // ---------------------------------------------------------------- フリック (5列 → 8列+ギャップ)
-    // 分割時は総weight10: 左ブロック4列 + ギャップ2 + 右ブロック4列。表示列0..7のうち中央3列 (1..3と4..6) が重複
-    const val FLICK_SPLIT_TOTAL = 10f
+    // 分割時は左ブロック4列 + ギャップ + 右ブロック4列。表示列0..7のうち中央3列 (1..3と4..6) が重複。
+    // ギャップ割合 g (全幅比) に対して列幅は (1-g)/8、左右ブロックは各 (1-g)/2
+    private fun gapFraction(gapPercent: Int): Float = gapPercent.coerceIn(Settings.GAP_MIN, Settings.GAP_MAX) / 100f
 
     /** 表示列の左端 (全幅に対する割合) */
-    fun flickColumnLeft(col: Int, split: Boolean): Float =
-        if (!split) col / 5f else (if (col <= 3) col else col + 2) / FLICK_SPLIT_TOTAL
+    fun flickColumnLeft(col: Int, split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float {
+        if (!split) return col / 5f
+        val g = gapFraction(gapPercent)
+        val colW = (1f - g) / 8f
+        return if (col <= 3) col * colW else (1f - g) / 2f + g + (col - 4) * colW
+    }
 
     /** 表示列の幅 (全幅に対する割合) */
-    fun flickColumnWidth(split: Boolean): Float = if (!split) 1f / 5f else 1f / FLICK_SPLIT_TOTAL
+    fun flickColumnWidth(split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float =
+        if (!split) 1f / 5f else (1f - gapFraction(gapPercent)) / 8f
 
     /** x (全幅に対する割合) から表示列。ギャップ内・範囲外は null (隣キーを発火させない) */
-    fun flickColumnAt(xFraction: Float, split: Boolean): Int? {
+    fun flickColumnAt(xFraction: Float, split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Int? {
         if (xFraction < 0f || xFraction >= 1f) return null
         if (!split) return (xFraction * 5).toInt().coerceIn(0, 4)
-        val w = xFraction * FLICK_SPLIT_TOTAL
+        val g = gapFraction(gapPercent)
+        val block = (1f - g) / 2f
+        val colW = (1f - g) / 8f
         return when {
-            w < 4f -> w.toInt()
-            w < 6f -> null   // ギャップ (デッドゾーン)
-            else -> w.toInt() - 2
+            xFraction < block -> (xFraction / colW).toInt().coerceIn(0, 3)
+            xFraction < block + g -> null   // ギャップ (デッドゾーン)
+            else -> 4 + ((xFraction - block - g) / colW).toInt().coerceIn(0, 3)
         }
     }
 
@@ -73,16 +81,20 @@ object SplitGeometry {
     /** キー1つ分。action="gap" は中央ギャップ (描かず、当たり判定にも入れない) */
     data class KeySpec(val label: String, val action: String, val weight: Float)
 
-    const val QWERTY_SPLIT_TOTAL = 12.5f   // ギャップ2.5 = 全幅の20%
-    private const val GAP_W = 2.5f
+    /** 分割QWERTYの総weight。キー部10 + ギャップ (全幅比gで 10g/(1-g))。既定20%で12.5 */
+    fun qwertySplitTotal(gapPercent: Int = GAP_DEFAULT_PERCENT): Float {
+        val g = gapFraction(gapPercent)
+        return 10f / (1f - g)
+    }
+    const val QWERTY_SPLIT_TOTAL = 12.5f   // 既定20%のときの総weight (互換用)
 
     /**
      * 分割QWERTYの行 (最下段を基準格子にする)。数字・文字は1ずつ、g・vは左右重複、
      * かなのーは l と列を分け合う。下段の空白が中央を跨いで残りを埋める。全行のweight合計は同じ。
      */
-    fun qwertySplitRows(kana: Boolean, modeLabel: String, spaceLabel: String, enterLabel: String, shiftLabel: String): List<List<KeySpec>> {
+    fun qwertySplitRows(kana: Boolean, modeLabel: String, spaceLabel: String, enterLabel: String, shiftLabel: String, gapPercent: Int = GAP_DEFAULT_PERCENT): List<List<KeySpec>> {
         fun letters(s: String) = s.map { KeySpec(it.toString(), "char:$it", 1f) }
-        fun gap() = KeySpec("", "gap", GAP_W)
+        fun gap() = KeySpec("", "gap", qwertySplitTotal(gapPercent) - 10f)
         val row2Right = if (kana) {
             letters("ghjk") + KeySpec("l", "char:l", 0.5f) + KeySpec("ー", "char:-", 0.5f)
         } else letters("ghjkl")
@@ -96,7 +108,7 @@ object SplitGeometry {
                 KeySpec(modeLabel, "mode", 1.5f),
                 KeySpec("記号", "symbol", 1.05f),
                 KeySpec(if (kana) "、" else ",", "punct:" + if (kana) "、" else ",", 1.05f),
-                KeySpec(spaceLabel, "space", 4.45f),
+                KeySpec(spaceLabel, "space", qwertySplitTotal(gapPercent) - 8.05f),   // 空白が差分連動して全行の合計を揃える
                 KeySpec("◀", "left", 0.95f),
                 KeySpec("▶", "right", 0.95f),
                 KeySpec(if (kana) "。" else ".", "punct:" + if (kana) "。" else ".", 1.05f),

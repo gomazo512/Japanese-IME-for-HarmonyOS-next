@@ -88,4 +88,32 @@ class SplitGeometryTest {
             assertTrue("space" in actions && "mode" in actions && "symbol" in actions && "enter" in actions)
         }
     }
+
+    @Test fun gapVariableGeometry() {
+        for (gap in listOf(10, 20, 35)) {
+            val g = gap / 100f
+            val block = (1f - g) / 2f
+            // フリック: 左右ブロック境界とギャップ中央はデッドゾーン、列はギャップを跨がない
+            assertEquals(3, SplitGeometry.flickColumnAt(block - 0.001f, true, gap))
+            assertNull(SplitGeometry.flickColumnAt(block + 0.001f, true, gap))
+            assertNull(SplitGeometry.flickColumnAt(0.5f, true, gap))
+            assertEquals(4, SplitGeometry.flickColumnAt(block + g + 0.001f, true, gap))
+            for (c in 0..7) {
+                val left = SplitGeometry.flickColumnLeft(c, true, gap)
+                val right = left + SplitGeometry.flickColumnWidth(true, gap)
+                assertTrue("gap$gap col$c", right <= block + 1e-6f || left >= block + g - 1e-6f)
+            }
+            assertEquals(1.0, (SplitGeometry.flickColumnLeft(7, true, gap) + SplitGeometry.flickColumnWidth(true, gap)).toDouble(), 1e-6)
+            // QWERTY: 全行weight合計が総weightと一致し、空白が差分連動する
+            val total = SplitGeometry.qwertySplitTotal(gap)
+            assertEquals((10f / (1f - g)).toDouble(), total.toDouble(), 1e-6)
+            for (kana in listOf(true, false)) {
+                val rows = SplitGeometry.qwertySplitRows(kana, "あA", "空白", "確定", "⇧", gap)
+                for (row in rows) assertEquals(total.toDouble(), row.sumOf { it.weight.toDouble() }, 1e-5)
+            }
+        }
+        // 既定20%は従来値
+        assertEquals(12.5, SplitGeometry.qwertySplitTotal().toDouble(), 1e-6)
+        assertEquals(0.1, SplitGeometry.flickColumnWidth(true).toDouble(), 1e-6)
+    }
 }

@@ -50,6 +50,17 @@ class InputHandler(
     var inputMode = InputMode.HIRAGANA
         private set
     var subMode = SubMode.KANA
+    // 左数字モード (分割かなフリックの左3列を数字表に差し替える。セッション内のみ、永続化しない)
+    var leftNumber = false
+        private set
+    // 分割が効く画面かどうかは KkcIme が画面幅・設定から決めて渡す (applyEffectiveWidth)
+    private var leftNumberEligible = false
+    /** 左数字を表示しているか (↔の表示・左3列の差し替えの判定) */
+    val leftNumberVisible: Boolean
+        get() = leftNumber && LeftNumberState.visible(
+            leftNumberEligible, inputMode == InputMode.HIRAGANA, subMode == SubMode.KANA,
+            settings.kanaLayout == "FLICK",
+        )
     var composingText = ""
         private set
     var candidates: List<String> = emptyList()
@@ -263,6 +274,7 @@ class InputHandler(
     /** 数字の入力欄 (電話番号・数値) か。数字はそのまま入れる (変換の候補を出さない) */
     private var numericField = false
     private var passwordField = false   // 伏せ字の欄。打った字のとおりに入れる (括弧を組にしない)
+    private var typeNullField = false   // TYPE_NULL の欄 (未確定を持てない前提で左数字は直接確定)
     private var privateField = false    // パスワードの欄と、アプリが学習しないよう指定した欄。打った文を端末に残さない
     private var fieldKind = 0           // 入力の種類 (class + variation)
 
@@ -271,6 +283,7 @@ class InputHandler(
         val variation = (ei?.inputType ?: 0) and EditorInfo.TYPE_MASK_VARIATION
         passwordField = (cls == EditorInfo.TYPE_CLASS_TEXT && variation in PASSWORD_VARIATIONS) ||
             (cls == EditorInfo.TYPE_CLASS_NUMBER && variation == EditorInfo.TYPE_NUMBER_VARIATION_PASSWORD)
+        typeNullField = cls == EditorInfo.TYPE_NULL
         privateField = passwordField || ((ei?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         val sameKind = (cls or variation) == fieldKind
         fieldKind = cls or variation
@@ -1425,18 +1438,52 @@ class InputHandler(
         pushPredictions(text)
     }
 
+    /** 分割が効く画面かと kanaLayout を KkcIme から受け取る。フリック以外へ変えたら左数字はリセット */
+    fun updateLeftNumberEligible(splitEligible: Boolean) {
+        leftNumberEligible = splitEligible
+        leftNumber = LeftNumberState.afterKanaLayoutChange(leftNumber, settings.kanaLayout == "FLICK")
+    }
+
+    /** ↔キー: 左数字の反転。入力中は↔が゛表示になるため、ここでも無効化する */
+    fun toggleLeftNumber() {
+        leftNumber = LeftNumberState.toggled(leftNumber, composing = inputState != InputState.IDLE)
+        host.render()
+    }
+
+    /**
+     * 左数字モードの左ブロック (数字とフリック記号) の入力。通常欄では未確定化し、
+     * 右ブロックのかなと同じ1つの未確定としてたまる (数字から打ち始めても未確定)。
+     * 数値・パスワード・TYPE_NULL欄では直接確定へ落とす。
+     */
+    fun handleLeftNumberKey(s: String) {
+        if (LeftNumberState.directCommit(numericField, passwordField, typeNullField) && composingText.isEmpty()) {
+            dropIfTaken()
+            dismissPendingInferred()
+            commitPending()
+            insertText(s)
+            return
+        }
+        handleDirectKana(s)
+    }
+
     fun cycleInputMode() {
         // 入力中の文字は確定しない (英字・数字も続けて足して一緒に変換する: ぱちんこ + CR、2000 + えん)
-        when {
-            subMode == SubMode.NUMERIC -> {
+        // 左数字が有効な間は かな⇔英字 の2状態だけ (左に数字があるため数字パッドへ行かない)
+        val current = when {
+            subMode == SubMode.NUMERIC -> LeftNumberState.CycleMode.NUMERIC
+            inputMode == InputMode.ALPHANUMERIC -> LeftNumberState.CycleMode.ALPHA
+            else -> LeftNumberState.CycleMode.KANA
+        }
+        when (LeftNumberState.cycleTarget(current, settings.numericPad, leftNumber && leftNumberEligible)) {
+            LeftNumberState.CycleMode.KANA -> {
                 inputMode = InputMode.HIRAGANA
                 subMode = SubMode.KANA
             }
-            inputMode == InputMode.ALPHANUMERIC -> {
-                if (settings.numericPad) subMode = SubMode.NUMERIC
-                else inputMode = InputMode.HIRAGANA
+            LeftNumberState.CycleMode.ALPHA -> {
+                inputMode = InputMode.ALPHANUMERIC
+                subMode = SubMode.KANA
             }
-            else -> inputMode = InputMode.ALPHANUMERIC
+            LeftNumberState.CycleMode.NUMERIC -> subMode = SubMode.NUMERIC
         }
         host.render()
     }

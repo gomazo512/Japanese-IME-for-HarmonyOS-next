@@ -207,6 +207,33 @@ class Settings(context: Context) {
     fun floatYFor(sc: SizeAdjust.ScreenClass): Float = floatFor("floatY", sc, 0.45f)
     fun setFloatY(sc: SizeAdjust.ScreenClass, v: Float) = putFloatFor("floatY", sc, v)
 
+    /** フリック感度: 判定距離 (dp)。小さいほど敏感。既定20 = 現行値。GODAN (22dp固定) は対象外 */
+    var flickThresholdDp: Int
+        get() = SmallSettings.snapFlick(p.getInt("flickThresholdDp", SmallSettings.FLICK_DEFAULT))
+        set(v) = p.edit().putInt("flickThresholdDp", SmallSettings.snapFlick(v)).apply()
+
+    /** 長押し判定時間 (ms、200〜1000・50刻み、既定450 = 現行)。⌫・◀▶のリピート開始遅延は対象外 */
+    var longPressMs: Int
+        get() = SmallSettings.clampLong(p.getInt("longPressMs", SmallSettings.LONG_DEFAULT))
+        set(v) = p.edit().putInt("longPressMs", SmallSettings.clampLong(v)).apply()
+
+    /** 候補バーの行数 (1〜3、既定1)・文字サイズ (12〜24sp、既定18)・行の高さ (32〜56dp、既定44) */
+    var candidateRows: Int
+        get() = SmallSettings.clampCandRows(p.getInt("candidateRows", 1))
+        set(v) = p.edit().putInt("candidateRows", SmallSettings.clampCandRows(v)).apply()
+    var candidateTextSp: Int
+        get() = SmallSettings.clampCandText(p.getInt("candidateTextSp", SmallSettings.CAND_TEXT_DEFAULT))
+        set(v) = p.edit().putInt("candidateTextSp", SmallSettings.clampCandText(v)).apply()
+    var candidateRowDp: Int
+        get() = SmallSettings.clampCandRow(p.getInt("candidateRowDp", SmallSettings.CAND_ROW_DEFAULT))
+        set(v) = p.edit().putInt("candidateRowDp", SmallSettings.clampCandRow(v)).apply()
+
+    /** 英字の表記違い候補 (既定オフ)。英字入力のときだけ候補帯に出し、タップで直前の単語を置き換える。
+     *  パスワード・TYPE_NULL・メール・URL欄では出さない */
+    var latinVariants: Boolean
+        get() = p.getBoolean("latinVariants", false)
+        set(v) = p.edit().putBoolean("latinVariants", v).apply()
+
     fun isDark(context: Context): Boolean = when (theme) {
         1 -> false
         2 -> true

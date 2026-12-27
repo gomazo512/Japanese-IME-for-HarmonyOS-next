@@ -1,0 +1,74 @@
+package com.shunti.japaneseime
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SmallSettingsTest {
+    @Test fun flickSnap() {
+        assertEquals(20, SmallSettings.snapFlick(20))   // 既定は現行値
+        assertEquals(6, SmallSettings.snapFlick(1))
+        assertEquals(40, SmallSettings.snapFlick(100))
+        assertEquals(18, SmallSettings.snapFlick(17))
+        assertEquals(20, SmallSettings.snapFlick(19))   // 同距離は鈍い方
+        assertEquals(10, SmallSettings.FLICK_CHOICES.size)
+    }
+
+    @Test fun longClamp() {
+        assertEquals(450, SmallSettings.clampLong(450))  // 既定は現行 LONG_MS
+        assertEquals(200, SmallSettings.clampLong(100))
+        assertEquals(1000, SmallSettings.clampLong(5000))
+        assertEquals(500, SmallSettings.clampLong(480))  // 50ms刻みへ丸め
+    }
+
+    @Test fun candidateClamp() {
+        assertEquals(1, SmallSettings.clampCandRows(0))
+        assertEquals(3, SmallSettings.clampCandRows(9))
+        assertEquals(18, SmallSettings.clampCandText(18))
+        assertEquals(12, SmallSettings.clampCandText(1))
+        assertEquals(24, SmallSettings.clampCandText(99))
+        assertEquals(44, SmallSettings.clampCandRow(44))
+        assertEquals(32, SmallSettings.clampCandRow(1))
+        assertEquals(56, SmallSettings.clampCandRow(99))
+    }
+
+    @Test fun packing() {
+        // 1行: 全部同じ行 (横スクロール)
+        assertEquals(listOf(listOf(0, 1, 2)), CandidatePacking.pack(listOf(60, 60, 60), 100, 1))
+        // 2行: 幅100に60ずつは1つずつ、残りは最終行
+        assertEquals(listOf(listOf(0), listOf(1, 2)), CandidatePacking.pack(listOf(60, 60, 60), 100, 2))
+        // 3行: ちょうど収まる分は折り返さない
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3)), CandidatePacking.pack(listOf(50, 50, 50, 50), 100, 3))
+        assertEquals(emptyList<List<Int>>(), CandidatePacking.pack(emptyList(), 100, 2))
+        // 1つで幅を超えるチップもその行に入る
+        assertEquals(listOf(listOf(0), listOf(1)), CandidatePacking.pack(listOf(200, 10), 100, 3))
+    }
+
+    @Test fun latinVariants() {
+        assertEquals(listOf("Demo", "DEMO", "ｄｅｍｏ"), LatinVariants.variants("demo"))
+        assertEquals(listOf("DEMO", "demo", "Ｄｅｍｏ"), LatinVariants.variants("Demo"))
+        assertEquals(listOf("Demo", "demo", "ＤＥＭＯ"), LatinVariants.variants("DEMO"))
+        assertEquals(emptyList<String>(), LatinVariants.variants(""))
+        assertEquals(emptyList<String>(), LatinVariants.variants("de2"))
+        assertEquals(emptyList<String>(), LatinVariants.variants("でも"))
+    }
+
+    @Test fun latinTracking() {
+        assertEquals("d", LatinVariants.append("", "d"))
+        assertEquals("demo", LatinVariants.append("dem", "o"))
+        assertEquals("", LatinVariants.append("demo", " "))   // 空白で単語は終わる
+        assertEquals("", LatinVariants.append("demo", "2"))
+        assertEquals("", LatinVariants.append("a".repeat(32), "b"))
+    }
+
+    @Test fun latinField() {
+        assertEquals(true, LatinVariants.allowedField(password = false, typeNull = false, mailOrUri = false))
+        assertEquals(false, LatinVariants.allowedField(password = true, typeNull = false, mailOrUri = false))
+        assertEquals(false, LatinVariants.allowedField(password = false, typeNull = true, mailOrUri = false))
+        assertEquals(false, LatinVariants.allowedField(password = false, typeNull = false, mailOrUri = true))
+    }
+
+    @Test fun enterLongPress() {
+        assertEquals(EnterLongPress.Action.COMMIT_ALL, EnterLongPress.action(hasComposing = true))
+        assertEquals(EnterLongPress.Action.NORMAL_ENTER, EnterLongPress.action(hasComposing = false))
+    }
+}

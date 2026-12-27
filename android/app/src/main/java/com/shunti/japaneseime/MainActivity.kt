@@ -161,6 +161,31 @@ class MainActivity : Activity() {
         }, lp(top = 4))
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
+        // フリック感度: 右ほど敏感 (判定距離が短い)。保存値は判定距離dp
+        val flickLabel = text("", 14f, secondary = true)
+        fun showFlick(dp: Int) { flickLabel.text = "フリック感度  ${dp}dp${if (dp == SmallSettings.FLICK_DEFAULT) " (標準)" else ""}" }
+        showFlick(settings.flickThresholdDp)
+        col.addView(flickLabel, lp(top = 12))
+        col.addView(SeekBar(this).apply {
+            max = SmallSettings.FLICK_CHOICES.size - 1
+            progress = SmallSettings.FLICK_CHOICES.size - 1 - SmallSettings.FLICK_CHOICES.indexOf(settings.flickThresholdDp)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    val v = SmallSettings.FLICK_CHOICES[SmallSettings.FLICK_CHOICES.size - 1 - p]
+                    showFlick(v)
+                    if (fromUser) settings.flickThresholdDp = v
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
+        })
+        col.addView(text("右へ行くほど短い移動でフリックと判定します。かな・英字フリックと数字パッドに効きます (GODAN は対象外)。", 12f, secondary = true))
+        col.addView(slider("長押し判定時間", "ms", SmallSettings.LONG_MIN, SmallSettings.LONG_MAX, 50, settings.longPressMs) {
+            settings.longPressMs = it
+        }, lp(top = 8))
+        col.addView(text("記号・空白の長押し (片手切替) と、確定キーの長押し (残りを全部確定) の判定時間です。⌫・◀▶ の繰り返し開始は変わりません。", 12f, secondary = true))
+        col.addView(switch("英字の表記違い候補", settings.latinVariants) { settings.latinVariants = it }, lp(top = 8))
+        col.addView(text("英字を打つと候補帯に大文字・小文字・全角の形が出て、タップで直前の単語を置き換えます。パスワード・メール・URL の欄では出しません。", 12f, secondary = true))
 
         section("変換")
         col.addView(text("変換モデル", 14f, secondary = true))
@@ -230,7 +255,16 @@ class MainActivity : Activity() {
         col.addView(switch("分割キーボード (広い画面で左右に分ける)", settings.splitKeyboard) { settings.splitKeyboard = it }, lp(top = 8))
         col.addView(text("画面幅が600dpを超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手・幅の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。", 12f, secondary = true))
         col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
-        col.addView(text("見た目の変更は、キーボードを次に開いたときに反映されます。", 12f, secondary = true))
+        col.addView(slider("候補バーの行数", "行", SmallSettings.CAND_ROWS_MIN, SmallSettings.CAND_ROWS_MAX, 1, settings.candidateRows) {
+            settings.candidateRows = it
+        }, lp(top = 8))
+        col.addView(slider("候補の文字サイズ", "sp", SmallSettings.CAND_TEXT_MIN, SmallSettings.CAND_TEXT_MAX, 1, settings.candidateTextSp) {
+            settings.candidateTextSp = it
+        }, lp(top = 8))
+        col.addView(slider("候補バーの行の高さ", "dp", SmallSettings.CAND_ROW_MIN, SmallSettings.CAND_ROW_MAX, 2, settings.candidateRowDp) {
+            settings.candidateRowDp = it
+        }, lp(top = 8))
+        col.addView(text("候補を2〜3行にすると帯が高くなります。提案の表示と両立します。見た目の変更は、キーボードを次に開いたときに反映されます。", 12f, secondary = true))
 
         section("ユーザー辞書")
         dictSection = col.getChildAt(col.childCount - 1)

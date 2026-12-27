@@ -10,8 +10,8 @@ import org.junit.Test
 class SplitGeometryTest {
     private fun eff(
         mode: SplitGeometry.Mode, screenWidthDp: Int = 800, splitKeyboard: Boolean = true,
-        widthPercent: Int = 75, offsetPercent: Int = 0, oneHanded: String = "off", floating: Boolean = false,
-    ) = SplitGeometry.effectiveWidth(mode, splitKeyboard, screenWidthDp, widthPercent, offsetPercent, oneHanded, floating)
+        oneHanded: String = "off", floating: Boolean = false,
+    ) = SplitGeometry.effectiveWidth(mode, splitKeyboard, screenWidthDp, oneHanded, floating)
 
     @Test fun splitBoundary600() {
         assertFalse(SplitGeometry.splitEligible(true, 600, "off", false))
@@ -51,14 +51,17 @@ class SplitGeometryTest {
         for (m in listOf(SplitGeometry.Mode.GODAN, SplitGeometry.Mode.SYMBOL, SplitGeometry.Mode.EMOJI, SplitGeometry.Mode.VOICE)) {
             assertEquals(m.name, SplitGeometry.EffectiveWidth(100, 50, false), eff(m))
         }
-        // 狭い画面 (カバー): QWERTY・記号・絵文字は全幅、それ以外は幅%寄せ
+        // 狭い画面 (カバー): 非分割かつ片手オフは全モード100%固定
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, screenWidthDp = 400))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.SYMBOL, screenWidthDp = 400))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.EMOJI, screenWidthDp = 400))
-        assertEquals(SplitGeometry.EffectiveWidth(75, 0, false), eff(SplitGeometry.Mode.FLICK, screenWidthDp = 400))
-        assertEquals(SplitGeometry.EffectiveWidth(75, 0, false), eff(SplitGeometry.Mode.MENU, screenWidthDp = 400))
-        // 分割OFFの広い画面も同じ
-        assertEquals(SplitGeometry.EffectiveWidth(75, 0, false), eff(SplitGeometry.Mode.FLICK, splitKeyboard = false))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.FLICK, screenWidthDp = 400))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.MENU, screenWidthDp = 400))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.GODAN, screenWidthDp = 400))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.VOICE, screenWidthDp = 400))
+        // 分割OFFの広い画面も同じ (非分割かつ片手オフは100%固定)
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.FLICK, splitKeyboard = false))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.MENU, splitKeyboard = false))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, splitKeyboard = false))
         // 片手はフリック・⚙メニュー等に効く (メニューも塊ごとキーボードと同じ側へ寄る)
         assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.MENU, oneHanded = "left"))
@@ -78,17 +81,17 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.SYMBOL, floating = true))
         // 片手幅は35〜100%、フローティング幅は60〜100%で調整でき、範囲外は丸める
         assertEquals(SplitGeometry.EffectiveWidth(65, 100, false),
-            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "right", false, oneHandWidthPercent = 65))
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "right", false, oneHandWidthPercent = 65))
         assertEquals(SplitGeometry.EffectiveWidth(90, 50, false),
-            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "off", true, floatWidthPercent = 90))
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", true, floatWidthPercent = 90))
         assertEquals(SplitGeometry.EffectiveWidth(35, 0, false),
-            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "left", false, oneHandWidthPercent = 35))
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "left", false, oneHandWidthPercent = 35))
         assertEquals(SplitGeometry.EffectiveWidth(35, 0, false),
-            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "left", false, oneHandWidthPercent = 30))
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "left", false, oneHandWidthPercent = 30))
         assertEquals(SplitGeometry.EffectiveWidth(60, 50, false),
-            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "off", true, floatWidthPercent = 30))
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", true, floatWidthPercent = 30))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
-            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "off", true, floatWidthPercent = 120))
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", true, floatWidthPercent = 120))
     }
 
     @Test fun flickGapIsDeadZone() {
@@ -208,6 +211,18 @@ class SplitGeometryTest {
             val actions = rows.flatten().map { it.action }
             assertTrue("back" in actions && "palette" in actions && "space" in actions && "del" in actions && "enter" in actions)
             for (d in "1234567890") assertTrue("digit:$d", "digit:$d" in actions)
+            // 下段の0は8の列、.は9の列、⏎は⌫の列に左端・幅とも揃う
+            fun leftOf(row: List<SplitGeometry.KeySpec>, label: String): Pair<Float, Float> {
+                var x = 0f
+                for (k in row) { if (k.label == label) return x to k.weight; x += k.weight }
+                error("no $label")
+            }
+            assertEquals(leftOf(rows[2], "8").first.toDouble(), leftOf(rows[3], "0").first.toDouble(), 1e-6)
+            assertEquals(leftOf(rows[2], "8").second.toDouble(), leftOf(rows[3], "0").second.toDouble(), 1e-6)
+            assertEquals(leftOf(rows[2], "9").first.toDouble(), leftOf(rows[3], ".").first.toDouble(), 1e-6)
+            assertEquals(leftOf(rows[2], "9").second.toDouble(), leftOf(rows[3], ".").second.toDouble(), 1e-6)
+            assertEquals(leftOf(rows[2], "⌫").first.toDouble(), leftOf(rows[3], "改行").first.toDouble(), 1e-6)
+            assertEquals(leftOf(rows[2], "⌫").second.toDouble(), leftOf(rows[3], "改行").second.toDouble(), 1e-6)
         }
         // 非分割 (画像3枚目): 左縦列 +-*/() (3行分に4キー、スクロールで括弧)、123% / 456␣ / 789⌫、下段 あいう , !?# 0 = . ⏎
         val rows = SplitGeometry.numSymbolRows(false, "␣", "改行")

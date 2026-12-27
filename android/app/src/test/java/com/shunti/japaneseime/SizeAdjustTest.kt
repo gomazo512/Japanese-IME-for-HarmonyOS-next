@@ -32,9 +32,11 @@ class SizeAdjustTest {
         // 分割画面でも記号・絵文字・GODANは全幅固定で無効
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.SYMBOL, split = true))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.GODAN, split = true))
-        // 非分割: 通常モードは幅%、QWERTY・記号・絵文字は全幅固定
-        assertEquals(SizeAdjust.WidthHandle.WIDTH, h(SplitGeometry.Mode.FLICK))
-        assertEquals(SizeAdjust.WidthHandle.WIDTH, h(SplitGeometry.Mode.GODAN))
+        // 非分割かつ片手オフ: 全モード100%固定で幅調整は無効
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.FLICK))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.GODAN))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.MENU))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.VOICE))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.EMOJI))
         // 片手中の通常モードは片手幅。全幅モードは片手中でも中央幅 (分割時) か無効 (非分割時)

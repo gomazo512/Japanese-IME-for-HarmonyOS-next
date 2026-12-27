@@ -166,11 +166,7 @@ class Settings(context: Context) {
         get() = p.getBoolean("numericPad", false)
         set(v) = p.edit().putBoolean("numericPad", v).apply()
 
-    /** キーボードの幅 (100 = 画面いっぱい) と左右の位置 (0 = 左寄せ, 50 = 真ん中, 100 = 右寄せ)。画面別記憶 */
-    fun widthPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("widthPercent", sc, 100)
-    fun setWidthPercent(sc: SizeAdjust.ScreenClass, v: Int) = putIntFor("widthPercent", sc, v)
-    fun offsetPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("offsetPercent", sc, 50)
-    fun setOffsetPercent(sc: SizeAdjust.ScreenClass, v: Int) = putIntFor("offsetPercent", sc, v)
+    // 通常幅・位置の設定は廃止 (非分割かつ片手オフは100%固定)。旧 widthPercent/offsetPercent の保存値は読まない
 
     /** 分割の中央ギャップ (全幅に対する%、既定20、10〜35)。メイン画面でのみ実質有効。画面別記憶の形に揃える */
     fun gapPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("gapPercent", sc, GAP_DEFAULT).coerceIn(GAP_MIN, GAP_MAX)

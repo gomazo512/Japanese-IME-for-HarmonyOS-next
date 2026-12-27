@@ -242,10 +242,7 @@ class MainActivity : Activity() {
         col.addView(slider("キーボードの下の余白 (画面下のボタンと重なるとき)", "dp", 0, 48, 4, settings.bottomExtraDp) {
             settings.bottomExtraDp = it
         }, lp(top = 8))
-        col.addView(slider("キーボードの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.widthPercentFor(sc)) { settings.setWidthPercent(sc, it) }, lp(top = 8))
-        col.addView(slider("キーボードの位置$scLabel (0 = 左、50 = 真ん中、100 = 右)", "", 0, 100, 10, settings.offsetPercentFor(sc)) {
-            settings.setOffsetPercent(sc, it)
-        }, lp(top = 8))
+        col.addView(text("非分割で片手モードがオフのときは、幅は画面いっぱい (100%) 固定です。狭くしたいときは片手モードかフローティングを使ってください。", 12f, secondary = true), lp(top = 8))
         col.addView(slider("分割の中央の空き (メイン画面)", "%", Settings.GAP_MIN, Settings.GAP_MAX, 1, settings.gapPercentFor(SizeAdjust.ScreenClass.MAIN)) {
             settings.setGapPercent(SizeAdjust.ScreenClass.MAIN, it)
         }, lp(top = 8))
@@ -259,7 +256,7 @@ class MainActivity : Activity() {
         col.addView(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(sc)) { settings.setFloatWidthPercent(sc, it) }, lp(top = 8))
         col.addView(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
         col.addView(switch("分割キーボード (広い画面で左右に分ける)", settings.splitKeyboard) { settings.splitKeyboard = it }, lp(top = 8))
-        col.addView(text("画面幅が600dpを超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手・幅の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。", 12f, secondary = true))
+        col.addView(text("画面幅が600dpを超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。", 12f, secondary = true))
         col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
         col.addView(slider("候補バーの行数", "行", SmallSettings.CAND_ROWS_MIN, SmallSettings.CAND_ROWS_MAX, 1, settings.candidateRows) {
             settings.candidateRows = it

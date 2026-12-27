@@ -2,8 +2,8 @@ package com.shunti.japaneseime
 
 /**
  * 分割キーボードの幾何と実効幅 (純粋関数。設計: shunti-split-design-20261227)。
- * 有効条件は設定ONかつ画面幅600dp超。優先順位は フローティング ＞ 片手 ＞ 分割 ＞ 幅%寄せ。
- * ただしQWERTY・記号・絵文字は幅%寄せと片手に対して常に全幅 (分割条件を満たせばQWERTYは分割)。
+ * 有効条件は設定ONかつ画面幅600dp超。優先順位は フローティング ＞ 片手 ＞ 分割。
+ * 非分割かつ片手オフ (フローティング以外) は全モード100%固定。QWERTY・記号・絵文字は片手に対しても常に全幅 (分割条件を満たせばQWERTYは分割)。
  * フローティングは窓の移動・大きさ自体に意味があるため全モードで維持する。
  */
 object SplitGeometry {
@@ -19,7 +19,7 @@ object SplitGeometry {
     fun splitEligible(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean): Boolean =
         splitKeyboard && screenWidthDp > SPLIT_MIN_WIDTH_DP && oneHanded == "off" && !floating
 
-    /** 幅%寄せ・片手によらず全幅にするモード (Mozkey原則)。⚙メニュー・フリック・GODAN・音声は対象外 */
+    /** 片手によらず全幅にするモード (Mozkey原則)。⚙メニュー・フリック・GODAN・音声は片手に寄る */
     fun fullWidthMode(mode: Mode): Boolean =
         mode == Mode.QWERTY || mode == Mode.SYMBOL || mode == Mode.EMOJI
 
@@ -49,8 +49,6 @@ object SplitGeometry {
         mode: Mode,
         splitKeyboard: Boolean,
         screenWidthDp: Int,
-        widthPercent: Int,
-        offsetPercent: Int,
         oneHanded: String,
         floating: Boolean,
         oneHandWidthPercent: Int = Settings.ONE_HAND_PERCENT,
@@ -69,7 +67,8 @@ object SplitGeometry {
             // 片手・フローティング中は上の分岐で塊ごと寄せ・窓内になるので、メニューもキーボードと同じ側に寄る
             return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.MENU)
         }
-        return EffectiveWidth(widthPercent, offsetPercent, false)
+        // 非分割かつ片手オフは100%固定 (幅調整なし。和之さん指示 2026-12-27)
+        return EffectiveWidth(100, 50, false)
     }
 
     // ---------------------------------------------------------------- フリック (5列 → 8列+ギャップ)
@@ -225,8 +224,9 @@ object SplitGeometry {
                 row("√π×÷", listOf(dig("7", col), dig("8", col), dig("9", col), KeySpec("⌫", "del", col))),
                 listOf(
                     KeySpec("あいう", "back", 1.5f), sym(",", col), KeySpec("!?#", "palette", col),
-                    KeySpec(spaceLabel, "space", total - 8f),   // 空白が中央ギャップを跨いで差分連動する
-                    dig("0", col), sym(".", col), KeySpec(enterLabel, "enter", 1.5f),
+                    // 空白が中央ギャップを跨いで差分連動し、0は8の列・.は9の列・⏎は⌫の列に揃える
+                    KeySpec(spaceLabel, "space", total - 7.75f),
+                    dig("0", col), sym(".", col), KeySpec(enterLabel, "enter", col),
                 ),
             )
         }

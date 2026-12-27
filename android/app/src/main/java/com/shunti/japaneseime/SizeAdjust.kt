@@ -22,12 +22,12 @@ object SizeAdjust {
     fun resolve(specific: Float?, common: Float?, default: Float): Float = specific ?: common ?: default
 
     // ---------------------------------------------------------------- 調整バーのドラッグ
-    enum class WidthHandle { CENTRAL, WIDTH, ONE_HAND, FLOATING, DISABLED_FULL }
+    enum class WidthHandle { CENTRAL, ONE_HAND, FLOATING, DISABLED_FULL }
 
     /**
      * 幅ハンドルの意味。フローティング中はフローティング幅 (60〜100%)、片手中の通常モードは片手幅 (35〜100%)。
      * 片手中でも全幅のQWERTY・記号・絵文字は片手幅にせず、分割有効時のフリック/QWERTYは中央幅 (ギャップ)、
-     * 非分割の通常モードは幅%、
+     * 非分割かつ片手オフは100%固定で無効、
      * QWERTY・記号・絵文字 (全幅固定) と分割画面の非分割モードは無効。
      */
     fun widthHandle(mode: SplitGeometry.Mode, splitEligible: Boolean, oneHanded: String, floating: Boolean): WidthHandle = when {
@@ -37,7 +37,7 @@ object SizeAdjust {
         oneHanded != "off" -> WidthHandle.ONE_HAND
         splitEligible && mode == SplitGeometry.Mode.FLICK -> WidthHandle.CENTRAL
         splitEligible -> WidthHandle.DISABLED_FULL
-        else -> WidthHandle.WIDTH
+        else -> WidthHandle.DISABLED_FULL
     }
 
     /** 分割ボタンを押したときの遷移。rebuild は塊の置き方 (片手の空き側・フローティング窓) が変わるため作り直しが要る */

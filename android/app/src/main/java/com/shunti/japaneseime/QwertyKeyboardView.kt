@@ -31,7 +31,9 @@ class QwertyKeyboardView(
         set(v) { field = v; invalidate() }
     var totalH = 0f
     var split = false  // 分割表示 (中央ギャップ)。KkcIme が画面幅と設定から決める
-    var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める。調整バーのドラッグで即時反映するため変更で再描画する
+        set(v) { if (field != v) { field = v; invalidate() } }
     var longMs = SmallSettings.LONG_DEFAULT.toLong()  // 長押し判定 (設定)。KkcIme が決める
         set(v) { if (field != v) { field = v; invalidate() } }
 

@@ -54,6 +54,7 @@ class KeyboardView(
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
     private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
     private val rect = RectF()
+    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     // 押しているキー (行, 列)。列は 0..4 (0 と 4 が左右の機能キー)
     private var activeRow = -1
@@ -172,6 +173,7 @@ class KeyboardView(
             // 中央の字 (押している間はフリックの向きの字)。ターン中は現在の選択。↔スロットは入力中だけ゛に戻る
             val center = when {
                 isToggleSlot(r, c) -> "↔"
+                active && guide -> keyText(key, 0)   // ガイド表示中は押したキーは根の字のまま (選択はガイド側)
                 active && turn != null -> turn!!.node.label
                 else -> keyText(key, if (active) flickDir else 0)
             }
@@ -212,11 +214,30 @@ class KeyboardView(
     }
 
     /**
-     * フリックガイド: 押しているキーの十字ガイド (中央＋上下左右、選択をハイライト)。
-     * ターン中は根では十字、曲げた先では現在の選択を中央に大きく、曲げる先 (゛゜小・う・数字など) を
-     * 角／辺の小さいセルで出す。画面端・分割・片手でも切れないよう全体をビュー内へ寄せる。
+     * フリックガイド (Mozkey 仕様): 押したキーを中心にキー同寸の十字セルを出し、選択セルは
+     * アクセント色で塗りつぶし、他は通常キー色＋枠線。ターン中も十字は残り、選択中の泡が
+     * 現在の選択を表示し、曲げる先は小さいセルと角の丸い印で出す。トリム中は指の下の
+     * 文字キーに「っ」の泡を出す。画面端・分割・片手でも切れないよう全体をビュー内へ寄せる。
      */
     private fun drawFlickGuide(canvas: Canvas, colW: Float, k: Float) {
+        val cellW = colW - 6 * dp
+        val cellH = rowH - 6 * dp
+        // トリム: 成立中は指の下の文字キーに「っ」の選択泡 (Mozkey と同じ)
+        val armedTrim = trim.firstOrNull { it.armed }
+        if (armedTrim != null) {
+            val c = if (width > 0) SplitGeometry.flickColumnAt(armedTrim.x / width, split, gapPercent) else null
+            if (c == null || isSide(c)) return
+            val r = ((armedTrim.y - 4 * dp) / rowH).toInt().coerceIn(0, 3)
+            val cx = width * SplitGeometry.flickColumnLeft(c, split, gapPercent) + colW / 2
+            val cy = 4 * dp + r * rowH + rowH / 2
+            val placed = FlickGuide.place(
+                listOf(FlickGuide.Cell(TurnTables.TRIM_OUTPUT, 0f, 0f, cellW, cellH, selected = true)),
+                cx, cy, width.toFloat(), height.toFloat(), 2 * dp,
+                offsetY = if (guideAbove) -rowH else 0f,
+            )
+            drawGuideCells(canvas, placed, cellH)
+            return
+        }
         val r = activeRow
         val c = activeCol
         if (r !in 0..3 || c < 0 || isSide(c) || isToggleSlot(r, c)) return
@@ -225,36 +246,11 @@ class KeyboardView(
         val left = width * SplitGeometry.flickColumnLeft(c, split, gapPercent)
         val cx = left + colW / 2
         val cy = 4 * dp + r * rowH + rowH / 2
-        val cellW = colW - 6 * dp
-        val cellH = rowH - 6 * dp
         val t = turn
-        val cells = when {
-            t != null && t.node !== turnRoot -> {
-                // 曲げた先: 現在の選択が中央、子は角／辺のバッジ
-                val list = mutableListOf(FlickGuide.Cell(t.node.label, 0f, 0f, selected = true))
-                for ((_, child) in t.node.children) {
-                    val at = child.guideAt ?: continue
-                    list.add(FlickGuide.Cell(child.mark, at.dx * 0.72f, at.dy * 0.72f, selected = false, small = true))
-                }
-                list
-            }
-            t != null -> {
-                // ターンの根: 通常フリック先の十字 (子の字はノードのラベル)
-                val labels = HashMap<Int, String?>()
-                labels[0] = t.node.label
-                for ((dir, child) in t.node.children) {
-                    val d = when (dir) {
-                        Dir8.W -> 1
-                        Dir8.N -> 2
-                        Dir8.E -> 3
-                        Dir8.S -> 4
-                        else -> continue
-                    }
-                    labels[d] = child.label
-                }
-                FlickGuide.cross(labels, flickDir)
-            }
-            else -> FlickGuide.cross(
+        val cells = if (t != null) {
+            FlickGuide.turn(t.path(), cellW, cellH, colW, rowH, 6 * dp)
+        } else {
+            FlickGuide.cross(
                 mapOf(
                     0 to keyText(key, 0),
                     1 to key.left?.let { keyText(key, 1) },
@@ -262,38 +258,54 @@ class KeyboardView(
                     3 to key.right?.let { keyText(key, 3) },
                     4 to key.down?.let { keyText(key, 4) },
                 ),
-                flickDir,
+                flickDir, cellW, cellH, colW, rowH,
             )
         }
         if (cells.size <= 1 && t == null) return   // フリック先が無いキーでは出さない
         // 上へずらす設定なら全体を1段分上げ、中央セルが押したキーの上の段に来るようにする
         // (下セルが押したキーの位置。最上段など入り切らない所は画面端クランプで戻る)
         val placed = FlickGuide.place(
-            cells, cx, cy, cellW, cellH, width.toFloat(), height.toFloat(), 2 * dp,
+            cells, cx, cy, width.toFloat(), height.toFloat(), 2 * dp,
             offsetY = if (guideAbove) -rowH else 0f,
         )
-        // 影 (ガイドが下のキーと混ざらないように)
-        keyPaint.color = theme.getValue("panelBg")
-        for (cell in placed) {
-            rect.set(cell.cx - cell.w / 2, cell.cy - cell.h / 2 + 2 * dp, cell.cx + cell.w / 2, cell.cy + cell.h / 2 + 2 * dp)
-            canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
-        }
-        for (cell in placed) {
-            rect.set(cell.cx - cell.w / 2, cell.cy - cell.h / 2, cell.cx + cell.w / 2, cell.cy + cell.h / 2)
-            keyPaint.color = theme.getValue(if (cell.selected) "accent" else "keyBg")
-            canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
-            val p = when {
-                cell.small -> small
-                cell.label.length > 1 -> small
-                else -> big
-            }
-            p.textSize = (if (cell.small) 15f else if (cell.label.length > 1) 13f else 22f) * dp * k
-            p.color = theme.getValue(if (cell.selected) "onAccent" else "textPrimary")
-            canvas.drawText(cell.label, cell.cx, cell.cy - (p.descent() + p.ascent()) / 2, p)
-        }
+        drawGuideCells(canvas, placed, cellH)
         // 字の大きさをキー描画用に戻す (次の onDraw で当て直すが、念のため)
         big.textSize = 22 * dp * k
         small.textSize = 13 * dp * k
+    }
+
+    /** ガイドのセル描画: 選択はアクセント塗りつぶし、他は通常キー色＋枠線。印は丸。 */
+    private fun drawGuideCells(canvas: Canvas, placed: List<FlickGuide.Placed>, cellH: Float) {
+        outline.strokeWidth = 1 * dp
+        for (cell in placed) {
+            rect.set(cell.cx - cell.w / 2, cell.cy - cell.h / 2, cell.cx + cell.w / 2, cell.cy + cell.h / 2)
+            keyPaint.color = theme.getValue(if (cell.selected) "accent" else "keyBg")
+            if (cell.kind == FlickGuide.Kind.MARK) {
+                canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, keyPaint)
+                outline.color = theme.getValue(if (cell.selected) "onAccent" else "textSecondary")
+                canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, outline)
+            } else {
+                canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
+                if (!cell.selected) {
+                    outline.color = theme.getValue("textSecondary")
+                    canvas.drawRoundRect(rect, 8 * dp, 8 * dp, outline)
+                }
+            }
+            // 字の大きさは Mozkey と同じくキー高さの 0.42 倍を上限に、セル高さの 0.62 倍まで。
+            // 印は直径の 0.625 倍。長い字 (にゅ等) はセル幅に収まるまで縮める
+            val p = if (cell.label.length > 1 && cell.kind != FlickGuide.Kind.BUBBLE) small else big
+            var size = if (cell.kind == FlickGuide.Kind.MARK) cell.w * 0.625f
+                else minOf(cellH * 0.42f, cell.h * 0.62f)
+            p.textSize = size
+            val maxWidth = cell.w - 6 * dp
+            val measured = p.measureText(cell.label)
+            if (measured > maxWidth && measured > 0f) {
+                size *= maxWidth / measured
+                p.textSize = size
+            }
+            p.color = theme.getValue(if (cell.selected) "onAccent" else "textPrimary")
+            canvas.drawText(cell.label, cell.cx, cell.cy - (p.descent() + p.ascent()) / 2, p)
+        }
     }
 
     // ---------------------------------------------------------------- 操作

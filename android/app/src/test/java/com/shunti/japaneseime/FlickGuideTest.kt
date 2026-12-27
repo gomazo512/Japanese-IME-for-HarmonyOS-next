@@ -8,24 +8,33 @@ class FlickGuideTest {
 
     private val labels = mapOf(0 to "あ", 1 to "い", 2 to "う", 3 to "え", 4 to "お")
 
+    // セル寸法 94×74、ピッチ 100×80 (キー同寸セルが隣キー位置に間隔付きで並ぶ形)
+    private fun cross(selectedDir: Int = 0) =
+        FlickGuide.cross(labels, selectedDir, 94f, 74f, 100f, 80f)
+
     @Test
     fun crossPositionsAndSelection() {
-        val cells = FlickGuide.cross(labels, selectedDir = 2)
+        val cells = cross(selectedDir = 2)
         assertEquals(5, cells.size)
-        val placed = FlickGuide.place(cells, 300f, 300f, 100f, 80f, 1000f, 1000f, 4f)
+        val placed = FlickGuide.place(cells, 300f, 300f, 1000f, 1000f, 4f)
         val byLabel = placed.associateBy { it.label }
         assertEquals(300f, byLabel.getValue("あ").cx, 0.01f)
         assertEquals(200f, byLabel.getValue("い").cx, 0.01f)
         assertEquals(220f, byLabel.getValue("う").cy, 0.01f)
         assertEquals(400f, byLabel.getValue("え").cx, 0.01f)
         assertEquals(380f, byLabel.getValue("お").cy, 0.01f)
+        // セルはキー同寸で、隣セルとの間にはキー間隔 (ピッチ−寸法) が空く
+        assertEquals(94f, byLabel.getValue("あ").w, 0.01f)
+        assertEquals(74f, byLabel.getValue("あ").h, 0.01f)
+        assertEquals(6f, byLabel.getValue("え").cx - byLabel.getValue("え").w / 2 -
+            (byLabel.getValue("あ").cx + byLabel.getValue("あ").w / 2), 0.01f)
         assertTrue(byLabel.getValue("う").selected)
         assertTrue(!byLabel.getValue("あ").selected)
     }
 
     @Test
     fun missingDirectionFallsBackToCenterSelection() {
-        val cells = FlickGuide.cross(mapOf(0 to "a", 1 to "b", 2 to "c", 4 to "2"), selectedDir = 3)
+        val cells = FlickGuide.cross(mapOf(0 to "a", 1 to "b", 2 to "c", 4 to "2"), 3, 94f, 74f, 100f, 80f)
         assertEquals(4, cells.size)
         assertTrue(cells.single { it.label == "a" }.selected)
     }
@@ -33,7 +42,7 @@ class FlickGuideTest {
     @Test
     fun clampedAtEdgesAndTop() {
         // 左上端のキー: 左セルと上セルが切れないよう全体が右下へずれる
-        val placed = FlickGuide.place(FlickGuide.cross(labels, 0), 60f, 50f, 100f, 80f, 500f, 400f, 4f)
+        val placed = FlickGuide.place(cross(), 60f, 50f, 500f, 400f, 4f)
         assertTrue(placed.all { it.cx - it.w / 2 >= 4f - 0.01f })
         assertTrue(placed.all { it.cy - it.h / 2 >= 4f - 0.01f })
         assertTrue(placed.all { it.cx + it.w / 2 <= 500f - 4f + 0.01f })
@@ -42,7 +51,7 @@ class FlickGuideTest {
 
     @Test
     fun clampedAtRightAndBottom() {
-        val placed = FlickGuide.place(FlickGuide.cross(labels, 0), 450f, 360f, 100f, 80f, 500f, 400f, 4f)
+        val placed = FlickGuide.place(cross(), 450f, 360f, 500f, 400f, 4f)
         assertTrue(placed.all { it.cx + it.w / 2 <= 500f - 4f + 0.01f })
         assertTrue(placed.all { it.cy + it.h / 2 <= 400f - 4f + 0.01f })
         assertTrue(placed.all { it.cx - it.w / 2 >= 4f - 0.01f })
@@ -51,8 +60,8 @@ class FlickGuideTest {
 
     @Test
     fun aboveOffsetLiftsWholeGuideByOneRow() {
-        // 上へ1段 (セル高さ分) ずらすと、中央が押したキーの上の段、下セルが押したキーの位置に来る
-        val placed = FlickGuide.place(FlickGuide.cross(labels, 0), 300f, 300f, 100f, 80f, 1000f, 1000f, 4f, offsetY = -80f)
+        // 上へ1段 (ピッチ分) ずらすと、中央が押したキーの上の段、下セルが押したキーの位置に来る
+        val placed = FlickGuide.place(cross(), 300f, 300f, 1000f, 1000f, 4f, offsetY = -80f)
         val byLabel = placed.associateBy { it.label }
         assertEquals(220f, byLabel.getValue("あ").cy, 0.01f)
         assertEquals(140f, byLabel.getValue("う").cy, 0.01f)
@@ -63,11 +72,11 @@ class FlickGuideTest {
     @Test
     fun aboveOffsetStillClampedAtTop() {
         // 最上段で上へずらしても、上セルが切れない位置までクランプで戻る
-        val placed = FlickGuide.place(FlickGuide.cross(labels, 0), 300f, 50f, 100f, 80f, 500f, 400f, 4f, offsetY = -80f)
+        val placed = FlickGuide.place(cross(), 300f, 50f, 500f, 400f, 4f, offsetY = -80f)
         assertTrue(placed.all { it.cy - it.h / 2 >= 4f - 0.01f })
         assertTrue(placed.all { it.cy + it.h / 2 <= 400f - 4f + 0.01f })
         // クランプ後は通常配置 (ずらさない場合) と同じ位置になる
-        val plain = FlickGuide.place(FlickGuide.cross(labels, 0), 300f, 50f, 100f, 80f, 500f, 400f, 4f)
+        val plain = FlickGuide.place(cross(), 300f, 50f, 500f, 400f, 4f)
         assertEquals(
             plain.associateBy { it.label }.getValue("あ").cy,
             placed.associateBy { it.label }.getValue("あ").cy,
@@ -75,17 +84,85 @@ class FlickGuideTest {
         )
     }
 
-    @Test
-    fun turnBadgesAreSmallAndDiagonal() {
-        val cells = listOf(
-            FlickGuide.Cell("が", 0f, 0f, selected = true),
-            FlickGuide.Cell("゛", 0.72f, -0.72f, selected = false, small = true),
-            FlickGuide.Cell("1", -0.72f, 0.72f, selected = false, small = true),
+    /** な行のターン木を模した最小構成: 根な、左に (セル判定) に→にゅ、にの子に ゅ セルと う 印 */
+    private fun naTree(): List<TurnNode> {
+        val yu = TurnNode(
+            "にゅ", mark = "ゆ", style = GuideStyle.CELL, guideAt = Dir8.N, cellMode = true,
+            children = mapOf(
+                Dir8.E to TurnNode("にゅう", mark = "う", style = GuideStyle.PLACE_MARK, guideAt = Dir8.E, cellMode = true),
+            ),
         )
-        val placed = FlickGuide.place(cells, 300f, 300f, 100f, 80f, 1000f, 1000f, 4f)
-        val badge = placed.single { it.label == "゛" }
-        assertEquals(80f * 0.62f, badge.w, 0.01f)
-        assertEquals(372f, badge.cx, 0.01f)
-        assertEquals(300f - 0.72f * 80f, badge.cy, 0.01f)
+        val ni = TurnNode(
+            "に", style = GuideStyle.BUBBLE, cellMode = true,
+            children = mapOf(Dir8.N to yu),
+        )
+        val root = TurnNode(
+            "な",
+            children = mapOf(
+                Dir8.W to ni,
+                Dir8.N to TurnNode("ぬ"),
+                Dir8.E to TurnNode("ね"),
+                Dir8.S to TurnNode("の"),
+            ),
+        )
+        return listOf(root, ni, yu)
+    }
+
+    @Test
+    fun turnKeepsCrossAndShowsCurrentInSelectedBubble() {
+        // Mozkey 画像2枚目: 十字は残り、左泡が「にゅ」選択表示、ゆセルが泡の上、う印が右泡の辺
+        val cells = FlickGuide.turn(naTree(), 94f, 74f, 100f, 80f, 6f)
+        val placed = FlickGuide.place(cells, 300f, 300f, 1000f, 1000f, 4f)
+        val bubbles = placed.filter { it.kind == FlickGuide.Kind.BUBBLE }.associateBy { it.label }
+        assertEquals(setOf("な", "にゅ", "ぬ", "ね", "の"), bubbles.keys)
+        assertTrue(bubbles.getValue("にゅ").selected)
+        assertTrue(!bubbles.getValue("な").selected)
+        assertEquals(200f, bubbles.getValue("にゅ").cx, 0.01f)
+        assertEquals(300f, bubbles.getValue("な").cx, 0.01f)
+        assertEquals(300f, bubbles.getValue("ぬ").cx, 0.01f)
+        assertEquals(220f, bubbles.getValue("ぬ").cy, 0.01f)
+        assertEquals(400f, bubbles.getValue("ね").cx, 0.01f)
+        assertEquals(380f, bubbles.getValue("の").cy, 0.01f)
+        // ゆセル: 一辺はキー高さの0.6倍、左泡の上に間隔を空けて付く
+        val yu = placed.single { it.label == "ゆ" }
+        assertEquals(FlickGuide.Kind.CELL, yu.kind)
+        assertEquals(74f * 0.6f, yu.w, 0.01f)
+        assertTrue(yu.selected)
+        assertEquals(200f, yu.cx, 0.01f)
+        assertEquals(300f - 74f / 2 - 6f - yu.h / 2, yu.cy, 0.01f)
+        // う印: 直径はキー高さの0.35倍、右泡の外側の辺に食い込む
+        val u = placed.single { it.label == "う" }
+        assertEquals(FlickGuide.Kind.MARK, u.kind)
+        assertEquals(74f * 0.35f, u.w, 0.01f)
+        assertTrue(!u.selected)
+        assertEquals(400f + 94f / 2 - u.w / 2 * 0.35f, u.cx, 0.01f)
+        assertEquals(300f, u.cy, 0.01f)
+    }
+
+    @Test
+    fun turnAtRootSelectsCenter() {
+        val root = naTree()[0]
+        val cells = FlickGuide.turn(listOf(root), 94f, 74f, 100f, 80f, 6f)
+        val center = cells.single { it.label == "な" }
+        assertTrue(center.selected)
+        assertTrue(cells.filter { it.label != "な" }.none { it.selected })
+    }
+
+    @Test
+    fun turnCornerMarkBitesIntoBubbleCorner() {
+        // 非セル判定: か→が の゛印は泡の角に食い込む丸い印
+        val ga = TurnNode("が", mark = "゛", style = GuideStyle.CORNER_MARK, guideAt = Dir8.NE)
+        val ka = TurnNode("か", children = mapOf(Dir8.NE to ga))
+        val root = TurnNode("あ", children = mapOf(Dir8.E to ka))
+        val cells = FlickGuide.turn(listOf(root, ka), 94f, 74f, 100f, 80f, 6f)
+        val mark = cells.single { it.label == "゛" }
+        assertEquals(FlickGuide.Kind.MARK, mark.kind)
+        assertEquals(74f * 0.35f, mark.w, 0.01f)
+        assertTrue(!mark.selected)
+        // 右泡 (中心+100) の右上角の内側
+        assertEquals(100f + 94f / 2 - mark.w / 2 * 0.35f, mark.dx, 0.01f)
+        assertEquals(-(74f / 2 - mark.h / 2 * 0.35f), mark.dy, 0.01f)
+        // 選択中の泡は現在の字 (か) を表示
+        assertTrue(cells.single { it.label == "か" }.selected)
     }
 }

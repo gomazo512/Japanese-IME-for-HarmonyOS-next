@@ -20,6 +20,8 @@ import java.util.zip.CRC32
  */
 class ClipStore private constructor(context: Context) {
 
+    private val settings = Settings(context)
+
     /** kind: 0 文・1 画像・2 動画・3 ほかのファイル。file・thumb は dir の中の名前 */
     class Clip(
         val id: Long, val kind: Int, val text: String, val mime: String, val file: String?, val thumb: String?,
@@ -35,8 +37,17 @@ class ClipStore private constructor(context: Context) {
         prune()
     }
 
-    /** 表示の順: 固定したもの → 新しい順 */
-    @Synchronized fun list(): List<Clip> = items.filter { it.pinned } + items.filter { !it.pinned }
+    /** 表示の順: 固定したもの → 新しい順。保持期間を短くした直後でも古いものが残らないよう、表示前に片付ける */
+    @Synchronized fun list(): List<Clip> {
+        prune()
+        return items.filter { it.pinned } + items.filter { !it.pinned }
+    }
+
+    /** 保持期間の設定を今すぐ反映する (設定画面で変えた直後など) */
+    @Synchronized fun refresh() {
+        prune()
+        save()
+    }
 
     @Synchronized fun addText(t: String): Clip {
         val sig = "t:" + t.hashCode() + ":" + t.length
@@ -159,10 +170,12 @@ class ClipStore private constructor(context: Context) {
         if (items.none { it.thumb == c.thumb && c.thumb != null }) c.thumb?.let { File(dir, it).delete() }
     }
 
-    /** 上限: 固定以外は MAX_ITEMS 件・MAX_DAYS 日・写しの合計 MAX_MEDIA まで (古いものから消す) */
+    /** 上限: 固定以外は MAX_ITEMS 件・保持期間 (設定、既定30日)・写しの合計 MAX_MEDIA まで (古いものから消す)。
+     *  固定したものは期間・件数・容量のすべて対象外 */
     private fun prune() {
-        val old = System.currentTimeMillis() - MAX_DAYS * 86_400_000L
-        for (c in items.filter { !it.pinned && it.time < old }) drop(c)
+        val nowMs = System.currentTimeMillis()
+        val retentionMs = ClipRetention.retentionMs(settings.clipRetentionHours)
+        for (c in items.filter { ClipRetention.expired(it.time, it.pinned, nowMs, retentionMs) }) drop(c)
         while (items.count { !it.pinned } > MAX_ITEMS) drop(items.last { !it.pinned })
         while (items.filter { !it.pinned && it.file != null }.sumOf { it.size } > MAX_MEDIA) drop(items.last { !it.pinned && it.file != null })
         // 履歴に無い写し (前に落ちたときの残り) を片付ける
@@ -198,7 +211,6 @@ class ClipStore private constructor(context: Context) {
 
     companion object {
         const val MAX_ITEMS = 50
-        const val MAX_DAYS = 30
         const val MAX_FILE = 100L * 1024 * 1024    // これより大きい動画・ファイルは写さない
         const val MAX_MEDIA = 300L * 1024 * 1024   // 写しの合計 (固定以外)
         const val THUMB_PX = 320
@@ -221,4 +233,20 @@ class ClipStore private constructor(context: Context) {
             return Bitmap.createScaledBitmap(b, maxOf(1, (b.width * r).toInt()), maxOf(1, (b.height * r).toInt()), true)
         }
     }
+}
+
+/** クリップボード履歴の保持期間 (純粋関数)。固定したものは常に対象外 */
+object ClipRetention {
+    val CHOICES_HOURS = listOf(1, 24, 168, 720)   // 1時間 / 1日 / 7日 / 30日
+    const val DEFAULT_HOURS = 720                  // 30日 = 現行
+
+    fun snap(hours: Int): Int = CHOICES_HOURS.minWithOrNull(
+        compareBy<Int> { kotlin.math.abs(it - hours) }.thenBy { it }
+    ) ?: DEFAULT_HOURS
+
+    fun retentionMs(hours: Int): Long = snap(hours) * 3_600_000L
+
+    /** 保持期間を過ぎたか。固定は過ぎない。ちょうど境界は残す (time + 期間 == now は未満でない) */
+    fun expired(timeMs: Long, pinned: Boolean, nowMs: Long, retentionMs: Long): Boolean =
+        !pinned && timeMs < nowMs - retentionMs
 }

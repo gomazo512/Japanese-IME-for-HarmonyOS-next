@@ -658,6 +658,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
      * 同じ文をもう一度コピーしたときも出す (コピーした時刻で見分ける。前は文が同じだと出なかった)
      */
     private fun readClip() {
+        if (!settings.clipHistoryEnabled) {   // 履歴オフ: 記録せず、貼り付けチップも出さない (既存履歴は消さない)
+            if (freshClip != null) { freshClip = null; render() }
+            return
+        }
         val clip = runCatching { clipboard?.primaryClip }.getOrNull() ?: return
         if (clip.itemCount == 0) return
         val desc = clip.description

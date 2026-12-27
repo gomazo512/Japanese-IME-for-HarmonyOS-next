@@ -392,6 +392,15 @@ class MainActivity : Activity() {
                 .setNegativeButton("やめる", null)
                 .show()
         })
+        col.addView(switch("クリップボードの履歴", settings.clipHistoryEnabled) { settings.clipHistoryEnabled = it }, lp(top = 8))
+        col.addView(text("コピーした文・画像・動画を履歴に残して、⚙ メニューから貼り付けられるようにします。オフの間は新しく記録せず、貼り付けのチップも出ません (今ある履歴は消えません)。", 12f, secondary = true))
+        col.addView(text("クリップボード履歴の保持期間", 14f, secondary = true), lp(top = 8))
+        col.addView(radios(listOf("1時間", "1日", "7日", "30日"),
+            ClipRetention.CHOICES_HOURS.indexOf(settings.clipRetentionHours).coerceAtLeast(0)) {
+            settings.clipRetentionHours = ClipRetention.CHOICES_HOURS[it]
+            ClipStore.get(this).refresh()   // 短くしたら古いものをその場で消す
+        })
+        col.addView(text("固定したものは、保持期間を過ぎても消えません。", 12f, secondary = true))
         col.addView(button("クリップボードの履歴を消す") {
             AlertDialog.Builder(this)
                 .setTitle("クリップボードの履歴を消す")

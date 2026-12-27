@@ -234,6 +234,31 @@ class Settings(context: Context) {
         get() = p.getBoolean("latinVariants", false)
         set(v) = p.edit().putBoolean("latinVariants", v).apply()
 
+    /** クリップボード履歴 (既定オン)。オフの間は新規コピーを記録せず、貼り付けチップも出さない (既存履歴は消さない) */
+    var clipHistoryEnabled: Boolean
+        get() = p.getBoolean("clipHistoryEnabled", true)
+        set(v) = p.edit().putBoolean("clipHistoryEnabled", v).apply()
+
+    /** クリップボード履歴の保持期間 (時間、1/24/168/720、既定720=30日=現行)。固定したものは対象外 */
+    var clipRetentionHours: Int
+        get() = ClipRetention.snap(p.getInt("clipRetentionHours", ClipRetention.DEFAULT_HOURS))
+        set(v) = p.edit().putInt("clipRetentionHours", ClipRetention.snap(v)).apply()
+
+    /** ターンフリック (既定オフ): かなフリックで指を曲げて濁音・半濁音・小書き・拗音を打つ */
+    var turnFlick: Boolean
+        get() = p.getBoolean("turnFlick", false)
+        set(v) = p.edit().putBoolean("turnFlick", v).apply()
+
+    /** トリムフリック (既定オン、ターンON時のみ): 外周の機能キーから文字キーへ滑らせて「っ」 */
+    var trimFlick: Boolean
+        get() = p.getBoolean("trimFlick", true)
+        set(v) = p.edit().putBoolean("trimFlick", v).apply()
+
+    /** ターン数字 (既定オン、ターンON時のみ): 下フリックから左へ曲げてそのキーの数字 */
+    var turnNumbers: Boolean
+        get() = p.getBoolean("turnNumbers", true)
+        set(v) = p.edit().putBoolean("turnNumbers", v).apply()
+
     fun isDark(context: Context): Boolean = when (theme) {
         1 -> false
         2 -> true

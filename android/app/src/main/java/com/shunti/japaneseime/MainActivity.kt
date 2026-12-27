@@ -223,7 +223,7 @@ class MainActivity : Activity() {
             settings.oneHanded = listOf("off", "left", "right")[it]
             if (it != 0) settings.floating = false
         })
-        col.addView(slider("片手モードの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.oneHandWidthPercentFor(sc)) { settings.setOneHandWidthPercent(sc, it) }, lp(top = 8))
+        col.addView(slider("片手モードの幅$scLabel", "%", Settings.ONE_HAND_WIDTH_MIN, 100, 5, settings.oneHandWidthPercentFor(sc)) { settings.setOneHandWidthPercent(sc, it) }, lp(top = 8))
         col.addView(switch("フローティング (画面の上の好きな所に小さく出す)", settings.floating) { settings.floating = it }, lp(top = 8))
         col.addView(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(sc)) { settings.setFloatWidthPercent(sc, it) }, lp(top = 8))
         col.addView(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))

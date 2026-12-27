@@ -63,7 +63,7 @@ object SplitGeometry {
                 splitEligibleForMode(mode, splitKeyboard, screenWidthDp, oneHanded, floating)
             return EffectiveWidth(100, 50, split)
         }
-        if (oneHanded != "off") return EffectiveWidth(oneHandWidthPercent.coerceIn(Settings.WIDTH_MIN, 100), if (oneHanded == "left") 0 else 100, false)
+        if (oneHanded != "off") return EffectiveWidth(oneHandWidthPercent.coerceIn(Settings.ONE_HAND_WIDTH_MIN, 100), if (oneHanded == "left") 0 else 100, false)
         if (splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating)) {
             // 分割が効く画面では塊は全幅。左右に分けるのはフリック・⚙メニュー (GODAN・音声は全幅のまま)
             // 片手・フローティング中は上の分岐で塊ごと寄せ・窓内になるので、メニューもキーボードと同じ側に寄る

@@ -878,7 +878,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                         SizeAdjust.WidthHandle.ONE_HAND -> {
                             // 右寄せ片手は自由端が左にあるので、左へ引くと広くする
                             val d = if (settings.oneHanded == "right") -delta else delta
-                            previewOneHandWidth = SizeAdjust.dragValue(wStartV, d, 4f, Settings.WIDTH_MIN, 100)
+                            previewOneHandWidth = SizeAdjust.dragValue(wStartV, d, 4f, Settings.ONE_HAND_WIDTH_MIN, 100)
                             applyEffectiveWidth()
                         }
                         SizeAdjust.WidthHandle.FLOATING -> {

@@ -76,13 +76,17 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.MENU, floating = true))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.QWERTY, floating = true))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.SYMBOL, floating = true))
-        // 片手幅・フローティング幅は60〜100%で調整でき、範囲外は丸める
+        // 片手幅は35〜100%、フローティング幅は60〜100%で調整でき、範囲外は丸める
         assertEquals(SplitGeometry.EffectiveWidth(65, 100, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "right", false, oneHandWidthPercent = 65))
         assertEquals(SplitGeometry.EffectiveWidth(90, 50, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "off", true, floatWidthPercent = 90))
-        assertEquals(SplitGeometry.EffectiveWidth(60, 0, false),
+        assertEquals(SplitGeometry.EffectiveWidth(35, 0, false),
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "left", false, oneHandWidthPercent = 35))
+        assertEquals(SplitGeometry.EffectiveWidth(35, 0, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "left", false, oneHandWidthPercent = 30))
+        assertEquals(SplitGeometry.EffectiveWidth(60, 50, false),
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "off", true, floatWidthPercent = 30))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, 75, 0, "off", true, floatWidthPercent = 120))
     }

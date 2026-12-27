@@ -184,7 +184,7 @@ class KeyboardView(
                 when {
                     active && !side -> "accentSoft"
                     active -> "funcBg"
-                    c == colCount() - 1 && r == 3 && h.inputState != InputHandler.InputState.IDLE -> "accent"
+                    c == colCount() - 1 && r == 3 -> "accent"   // 改行／確定キーは常時アクセント色 (2026-12-27)
                     special -> "specialBg"
                     else -> "keyBg"
                 },
@@ -195,7 +195,7 @@ class KeyboardView(
             if (key == null) {
                 val s = sideLabel(r, c)
                 val p = if (s.length > 1 && s != "◀" && s != "▶") small else big
-                p.color = theme.getValue(if (c == colCount() - 1 && r == 3 && h.inputState != InputHandler.InputState.IDLE) "onAccent" else "textPrimary")
+                p.color = theme.getValue(if (c == colCount() - 1 && r == 3) "onAccent" else "textPrimary")
                 canvas.drawText(s, cx, cy - (p.descent() + p.ascent()) / 2, p)
                 continue
             }

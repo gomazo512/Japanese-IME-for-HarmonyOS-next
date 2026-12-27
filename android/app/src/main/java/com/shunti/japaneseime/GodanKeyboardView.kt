@@ -111,11 +111,12 @@ class GodanKeyboardView(
                 val active = activeKey === key
                 keyPaint.color = theme.getValue(when {
                     active -> if (key.side) "funcBg" else "accentSoft"
-                    key.accent && h.inputState != InputHandler.InputState.IDLE -> "accent"
+                    key.accent -> "accent"   // 改行／確定キーは常時アクセント色 (2026-12-27)
                     key.side -> "specialBg"
                     else -> "keyBg"
                 })
                 canvas.drawRoundRect(rect, 7 * dp, 7 * dp, keyPaint)
+                big.color = theme.getValue(if (key.accent && !active) "onAccent" else "textPrimary")
                 val text = if (active && dirNow != 0) label(key.at(dirNow)) else key.label
                 val lines = text.split("\n")
                 big.textSize = (if (lines[0].length > 2) 13 else 21) * dp * fit

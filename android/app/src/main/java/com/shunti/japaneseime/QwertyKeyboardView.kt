@@ -249,14 +249,14 @@ class QwertyKeyboardView(
                 keyPaint.color = theme.getValue(
                     when {
                         isPressed -> if (special) "funcBg" else "accentSoft"
-                        k.action == "enter" && h.inputState != InputHandler.InputState.IDLE -> "accent"
+                        k.action == "enter" -> "accent"   // 改行／確定キーは常時アクセント色 (2026-12-27)
                         k.action == "shift" && shift > 0 -> "accent"
                         special -> "specialBg"
                         else -> "keyBg"
                     },
                 )
                 canvas.drawRoundRect(rect, 7 * dp, 7 * dp, keyPaint)
-                val onAccent = (k.action == "enter" && h.inputState != InputHandler.InputState.IDLE) || (k.action == "shift" && shift > 0)
+                val onAccent = k.action == "enter" || (k.action == "shift" && shift > 0)
                 text.color = theme.getValue(if (onAccent) "onAccent" else "textPrimary")
                 val label = if (k.action.startsWith("char:") && shift > 0) k.label.uppercase() else k.label
                 text.textSize = (if (label.length > 1) 13 else if (ri == 0) 16 else 19) * dp * fit

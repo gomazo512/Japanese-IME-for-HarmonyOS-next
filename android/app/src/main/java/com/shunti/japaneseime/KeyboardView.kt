@@ -35,6 +35,7 @@ class KeyboardView(
     var rowH = 56 * dp
     var hints = true   // フリックの上下左右の小さい字を出すか (設定)
     var guide = true   // フリックガイド (十字ガイド) を出すか (設定)。KkcIme が決める
+    var guideAbove = true   // ガイドを指で隠れないよう押したキーの上へ1段ずらすか (設定)。KkcIme が決める
     var split = false  // 分割表示 (8列+中央ギャップ)。KkcIme が画面幅と設定から決める
         set(v) { if (field != v) { field = v; invalidate() } }
     var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
@@ -265,7 +266,12 @@ class KeyboardView(
             )
         }
         if (cells.size <= 1 && t == null) return   // フリック先が無いキーでは出さない
-        val placed = FlickGuide.place(cells, cx, cy, cellW, cellH, width.toFloat(), height.toFloat(), 2 * dp)
+        // 上へずらす設定なら全体を1段分上げ、中央セルが押したキーの上の段に来るようにする
+        // (下セルが押したキーの位置。最上段など入り切らない所は画面端クランプで戻る)
+        val placed = FlickGuide.place(
+            cells, cx, cy, cellW, cellH, width.toFloat(), height.toFloat(), 2 * dp,
+            offsetY = if (guideAbove) -rowH else 0f,
+        )
         // 影 (ガイドが下のキーと混ざらないように)
         keyPaint.color = theme.getValue("panelBg")
         for (cell in placed) {

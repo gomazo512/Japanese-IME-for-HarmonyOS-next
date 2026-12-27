@@ -72,6 +72,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("flickGuide", true)
         set(v) = p.edit().putBoolean("flickGuide", v).apply()
 
+    /** フリックガイドを指で隠れないよう押したキーの上へ1段ずらして出す (既定オン) */
+    var flickGuideAbove: Boolean
+        get() = p.getBoolean("flickGuideAbove", true)
+        set(v) = p.edit().putBoolean("flickGuideAbove", v).apply()
+
     /** GODAN の左右を逆にする (機能キーを左に) */
     var godanMirror: Boolean
         get() = p.getBoolean("godanMirror", false)

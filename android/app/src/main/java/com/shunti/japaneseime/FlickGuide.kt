@@ -22,6 +22,7 @@ object FlickGuide {
     /**
      * [cells] を中央 ([centerX], [centerY])・セル寸法 [cellW]×[cellH] で配置し、
      * 外接矩形が [margin] を残して [viewW]×[viewH] の中に入るよう全体をずらす。
+     * [offsetY] は指で隠れないよう全体を上下へずらす量 (負で上へ)。ずらした後も画面端クランプは効く。
      * 小さいセル (ターンの角バッジ) は一辺がセル寸法の小さい方の 0.62 倍の正方形。
      */
     fun place(
@@ -33,13 +34,14 @@ object FlickGuide {
         viewW: Float,
         viewH: Float,
         margin: Float,
+        offsetY: Float = 0f,
     ): List<Placed> {
         if (cells.isEmpty()) return emptyList()
         val badge = minOf(cellW, cellH) * 0.62f
         val raw = cells.map { c ->
             val w = if (c.small) badge else cellW
             val h = if (c.small) badge else cellH
-            Placed(c.label, centerX + c.dx * cellW, centerY + c.dy * cellH, w, h, c.selected, c.small)
+            Placed(c.label, centerX + c.dx * cellW, centerY + offsetY + c.dy * cellH, w, h, c.selected, c.small)
         }
         val minX = raw.minOf { it.cx - it.w / 2 }
         val maxX = raw.maxOf { it.cx + it.w / 2 }

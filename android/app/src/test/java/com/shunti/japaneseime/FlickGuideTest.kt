@@ -50,6 +50,32 @@ class FlickGuideTest {
     }
 
     @Test
+    fun aboveOffsetLiftsWholeGuideByOneRow() {
+        // 上へ1段 (セル高さ分) ずらすと、中央が押したキーの上の段、下セルが押したキーの位置に来る
+        val placed = FlickGuide.place(FlickGuide.cross(labels, 0), 300f, 300f, 100f, 80f, 1000f, 1000f, 4f, offsetY = -80f)
+        val byLabel = placed.associateBy { it.label }
+        assertEquals(220f, byLabel.getValue("あ").cy, 0.01f)
+        assertEquals(140f, byLabel.getValue("う").cy, 0.01f)
+        assertEquals(300f, byLabel.getValue("お").cy, 0.01f)
+        assertEquals(300f, byLabel.getValue("あ").cx, 0.01f)
+    }
+
+    @Test
+    fun aboveOffsetStillClampedAtTop() {
+        // 最上段で上へずらしても、上セルが切れない位置までクランプで戻る
+        val placed = FlickGuide.place(FlickGuide.cross(labels, 0), 300f, 50f, 100f, 80f, 500f, 400f, 4f, offsetY = -80f)
+        assertTrue(placed.all { it.cy - it.h / 2 >= 4f - 0.01f })
+        assertTrue(placed.all { it.cy + it.h / 2 <= 400f - 4f + 0.01f })
+        // クランプ後は通常配置 (ずらさない場合) と同じ位置になる
+        val plain = FlickGuide.place(FlickGuide.cross(labels, 0), 300f, 50f, 100f, 80f, 500f, 400f, 4f)
+        assertEquals(
+            plain.associateBy { it.label }.getValue("あ").cy,
+            placed.associateBy { it.label }.getValue("あ").cy,
+            0.01f,
+        )
+    }
+
+    @Test
     fun turnBadgesAreSmallAndDiagonal() {
         val cells = listOf(
             FlickGuide.Cell("が", 0f, 0f, selected = true),

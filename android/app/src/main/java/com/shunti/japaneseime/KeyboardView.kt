@@ -300,12 +300,13 @@ class KeyboardView(
     }
 
     /**
-     * ビュー内描画。ポップアップと同じ画面座標の配置をビュー座標へ移して描くので、
-     * ビュー内に入る部分はポップアップとぴったり重なる。ポップアップが IME ウィンドウの
-     * 下に回る・出せない環境でも、ビュー内の分は必ず見える (ガイドが消えない)。
-     * はみ出す分はキャンバスで切れ、ポップアップ側が受け持つ。
+     * ビュー内描画はポップアップが出せないときの代替だけにする。
+     * ポップアップ表示中にも描くと、座標系の違いでずれたガイドが二重に見える
+     * (2026-12-27 実機報告)。ポップアップは attached dialog 型で IME の上に出ることを
+     * 実機で確認済みのため、表示中はポップアップ側だけに任せる。
      */
     private fun drawFlickGuide(canvas: Canvas, colW: Float, k: Float) {
+        if (guidePopup?.isShowing == true) return
         val spec = guideSpec(colW) ?: return
         val loc = IntArray(2)
         getLocationOnScreen(loc)
@@ -365,10 +366,17 @@ class KeyboardView(
                 FlickGuide.Placed(it.label, it.cx - minX, it.cy - minY, it.w, it.h, it.selected, it.kind)
             },
         )
+        // attached dialog 型のポップアップ座標は親ウィンドウ相対。画面座標のまま渡すと
+        // ウィンドウの上端分だけ下へずれるため、ウィンドウの画面位置を引いて渡す
+        val inWindow = IntArray(2)
+        getLocationInWindow(inWindow)
+        val (popX, popY) = FlickGuide.popupOrigin(
+            minX, minY, loc[0] - inWindow[0], loc[1] - inWindow[1],
+        )
         try {
             val popup = guidePopup
             if (popup != null && popup.isShowing) {
-                popup.update(minX.toInt(), minY.toInt(), w, h)
+                popup.update(popX, popY, w, h)
             } else {
                 guidePopup = PopupWindow(overlay, w, h, false).apply {
                     isTouchable = false
@@ -380,9 +388,14 @@ class KeyboardView(
                     windowLayoutType = android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG
                     setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                     elevation = 8 * dp
-                    showAtLocation(this@KeyboardView, Gravity.NO_GRAVITY, minX.toInt(), minY.toInt())
+                    showAtLocation(this@KeyboardView, Gravity.NO_GRAVITY, popX, popY)
                 }
             }
+            // 選択が変わってもポップアップの寸法・位置が同じだと update が何もせず、
+            // setData の invalidate が再レイアウトで消えることがある。更新後に描き直しを
+            // 明示して、フリック・ターンの選択に必ず追従させる
+            overlay.invalidate()
+            overlay.postInvalidate()
         } catch (e: RuntimeException) {
             // 窓が出せない環境ではビュー内描画へ落とす
             dismissGuidePopup()

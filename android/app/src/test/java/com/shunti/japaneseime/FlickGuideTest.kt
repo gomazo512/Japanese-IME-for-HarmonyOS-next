@@ -124,6 +124,14 @@ class FlickGuideTest {
     }
 
     @Test
+    fun popupOriginIsWindowRelative() {
+        // attached dialog 型ポップアップ座標は親ウィンドウ相対。画面座標のまま渡すと
+        // ウィンドウ上端分だけ下へずれて、ビュー内描画と二重に見える
+        assertEquals(120 to 340, FlickGuide.popupOrigin(120f, 1700f, windowX = 0, windowY = 1360))
+        assertEquals(20 to 40, FlickGuide.popupOrigin(120f, 1700f, windowX = 100, windowY = 1660))
+    }
+
+    @Test
     fun aboveOffsetStillClampedAtTop() {
         // 最上段で2段上へずらしても、上セルが切れない位置までクランプで戻る
         val placed = FlickGuide.place(

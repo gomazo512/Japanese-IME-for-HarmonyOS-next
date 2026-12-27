@@ -18,6 +18,14 @@ object FlickGuide {
     fun aboveOffsetY(rowPitch: Float, enabled: Boolean): Float =
         if (enabled) -ABOVE_OFFSET_ROWS * rowPitch else 0f
 
+    /**
+     * attached dialog 型ポップアップへ渡す原点。ポップアップ座標は親ウィンドウ相対のため、
+     * 画面座標の配置原点 ([screenX], [screenY]) からウィンドウの画面位置
+     * ([windowX], [windowY]) を引く。引かないとウィンドウ上端分だけ下へずれて二重に見える。
+     */
+    fun popupOrigin(screenX: Float, screenY: Float, windowX: Int, windowY: Int): Pair<Int, Int> =
+        (screenX - windowX).toInt() to (screenY - windowY).toInt()
+
     enum class Kind {
         /** キー大の泡 (中央と上下左右) */
         BUBBLE,

@@ -107,6 +107,10 @@ val copyAiAssets by tasks.registering(Copy::class) {
     doFirst {
         val missing = names.filter { !File(rawfile, it).exists() }
         if (missing.isNotEmpty()) throw GradleException("辞書とモデルがありません ($missing)。リポジトリの直下で python tools/fetch_ai_assets.py を実行してください")
+        // 声モデルが無いと音声入力が「準備中」のまま止まる。黙って欠けた APK を作らない (2026-12-27)
+        val voiceNames = listOf("voice_e3.bin", "voice_xs3l0.bin", "voice_hear_ops.tsv", "voice_variants.tsv")
+        val voiceMissing = voiceNames.filter { !File(repo, "models/$it").exists() }
+        if (voiceMissing.isNotEmpty()) throw GradleException("声の入力の部品がありません ($voiceMissing)。リポジトリの直下で python tools/fetch_voice_assets.py を実行してください")
     }
     from(rawfile) { include(names) }
     // グライド入力 (英語の語の一覧・キーの確率のネットワーク。拼音の glide_zh.tsv は入れない。2026-12-08)

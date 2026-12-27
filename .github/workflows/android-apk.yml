@@ -11,6 +11,7 @@ on:
       - 'desktop/core/**'
       - 'tools/ai_assets.json'
       - 'tools/fetch_ai_assets.py'
+      - 'tools/fetch_voice_assets.py'
       - '.github/workflows/android-apk.yml'
   workflow_dispatch:
 
@@ -46,9 +47,12 @@ jobs:
             entry/src/main/resources/rawfile/kkc_lex.bin
             entry/src/main/resources/rawfile/kkc_model.bin
             models
-          key: ai-assets-${{ hashFiles('tools/ai_assets.json') }}
+          key: ai-assets-${{ hashFiles('tools/ai_assets.json', 'tools/fetch_voice_assets.py') }}
       - name: Fetch AI assets (SHA-256 verified)
         run: python3 tools/fetch_ai_assets.py
+      - name: Fetch voice assets (official Windows release, SHA-256 verified)
+        # 声モデルは ai_assets.json に無く、無いと音声入力が準備中のまま止まる (2026-12-27)
+        run: python3 tools/fetch_voice_assets.py
       - name: Unit tests
         working-directory: android
         # gradlew が git mode 100644 で exit 126 になったため (run 51957290340)
@@ -95,9 +99,12 @@ jobs:
             entry/src/main/resources/rawfile/kkc_lex.bin
             entry/src/main/resources/rawfile/kkc_model.bin
             models
-          key: ai-assets-${{ hashFiles('tools/ai_assets.json') }}
+          key: ai-assets-${{ hashFiles('tools/ai_assets.json', 'tools/fetch_voice_assets.py') }}
       - name: Fetch AI assets (SHA-256 verified)
         run: python3 tools/fetch_ai_assets.py
+      - name: Fetch voice assets (official Windows release, SHA-256 verified)
+        # 声モデルは ai_assets.json に無く、無いと音声入力が準備中のまま止まる (2026-12-27)
+        run: python3 tools/fetch_voice_assets.py
       - name: Set up signing (only when secrets are registered)
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

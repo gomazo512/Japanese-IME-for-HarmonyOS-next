@@ -18,6 +18,10 @@ Mozkey Android の改修（分割レイアウト・左数字モード等）を�
 
 `.github/workflows/android-apk.yml`: pushで unit-test → APK artifact。
 リリース公開は手動実行（workflow_dispatch）のときだけ。
+声の入力の部品（voice_e3.bin 等4ファイル）は Git にも `tools/ai_assets.json` にも
+入っていないため、`tools/fetch_voice_assets.py` が公式 Windows 版リリース zip
+（SHA-256固定）から取り出して `models/` に置く。欠けたままではビルドを止める
+（無いと音声入力が「準備中」のまま止まるため、2026-12-27）。
 
 ## 署名（固定debug鍵、Mozkey方式）
 

@@ -1005,7 +1005,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             VoiceEngine.State.RECORDING -> p.showRecording()
             VoiceEngine.State.BUSY -> p.showBusy("変換中…")
             VoiceEngine.State.LOADING -> p.showBusy("準備中… (初回は数十秒かかります)")
-            else -> {}
+            // 部品を開けなかったら「準備中」のまま残さず理由を出す (2026-12-27)
+            else -> if (voiceShowing && voice?.openFailed == true) p.showBusy("音声入力の部品を開けませんでした") else {}
         }
     }
 

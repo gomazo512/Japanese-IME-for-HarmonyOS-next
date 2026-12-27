@@ -33,6 +33,10 @@ class VoiceEngine(private val ctx: Context) {
     /** 録音した長さ (秒) */
     val recordedSec: Float get() = n / RATE.toFloat()
 
+    /** 部品を開けなかった (声モデル欠落など)。画面に理由を出すため (2026-12-27) */
+    @Volatile var openFailed = false
+        private set
+
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var opened = false
@@ -53,6 +57,7 @@ class VoiceEngine(private val ctx: Context) {
                 val hear = File(ctx.cacheDir, "voice_hear_ops.tsv")
                 runCatching { ctx.assets.open("voice_hear_ops.tsv").use { i -> hear.outputStream().use { i.copyTo(it) } } }
                 opened = nativeOpen(ctx.assets, ctx.cacheDir.path, hear.path) >= 0
+                openFailed = !opened
             }
             done?.let { main.post(it) }
         }

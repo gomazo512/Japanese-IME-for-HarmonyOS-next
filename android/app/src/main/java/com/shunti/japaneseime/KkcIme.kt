@@ -203,6 +203,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         return when (input.subMode) {
             InputHandler.SubMode.MENU -> SplitGeometry.Mode.MENU
             InputHandler.SubMode.SYMBOL -> SplitGeometry.Mode.SYMBOL
+            // ?123の数字・記号配列はQWERTYと同じ扱い (全幅、分割条件を満たせば分割、片手中も全幅、フローティングは窓内)
+            InputHandler.SubMode.NUMSYMBOL -> SplitGeometry.Mode.QWERTY
             InputHandler.SubMode.EMOJI -> SplitGeometry.Mode.EMOJI
             InputHandler.SubMode.KANA -> when (layout) {
                 "QWERTY" -> SplitGeometry.Mode.QWERTY
@@ -1264,6 +1266,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val shown: View? = when (sub) {
             InputHandler.SubMode.MENU -> menu
             InputHandler.SubMode.SYMBOL, InputHandler.SubMode.EMOJI -> palette
+            InputHandler.SubMode.NUMSYMBOL -> qwerty
             InputHandler.SubMode.KANA -> when (layout) {
                 "QWERTY" -> qwerty
                 "GODAN" -> godan

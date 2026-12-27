@@ -13,7 +13,8 @@ import android.view.View
 
 /**
  * QWERTY のキーボード (HarmonyOS 版 components/KeyboardView.ets)。かなモードではローマ字で打つ。
- * 5 段: 数字 / q〜p / a〜l (かなでは最後に ー) / ⇧ z〜m ⌫ / [あA1] [記号] [、] [空白] [。] [確定]。
+ * 5 段: 数字 / q〜p / a〜l (かなでは最後に ー) / ⇧ z〜m ⌫ / [あA1] [?123] [、] [空白] [。] [確定]。
+ * ?123 で数字・記号配列 (4段、SplitGeometry.numSymbolRows) に切り替わり、!?# で記号パレット、あいうで戻る。
  * 配置の表は Tables (HarmonyOS 版から生成)。描画も当たり判定も自前。
  */
 @SuppressLint("ViewConstructor")
@@ -37,8 +38,11 @@ class QwertyKeyboardView(
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
     private val rect = RectF()
 
-    /** キー 1 つ: 表示・動作・幅 (1 = 普通のキー) */
-    private class Key(val label: String, val action: String, val w: Float = 1f)
+    /** キー 1 つ: 表示・動作・幅 (1 = 普通のキー)。hFrac/yOffFrac/advance は非分割?123の左縦列用 */
+    private class Key(
+        val label: String, val action: String, val w: Float = 1f,
+        val hFrac: Float = 1f, val yOffFrac: Float = 0f, val advance: Boolean = true,
+    )
 
     private var shift = 0   // 0 なし, 1 次の 1 字だけ大文字, 2 ずっと大文字
     private var pressed: Key? = null
@@ -164,6 +168,10 @@ class QwertyKeyboardView(
     }
 
     private fun rows(): List<List<Key>> {
+        if (h.subMode == InputHandler.SubMode.NUMSYMBOL) {
+            return SplitGeometry.numSymbolRows(split, h.spaceLabel("␣"), h.enterLabel(), gapPercent)
+                .map { row -> row.map { Key(it.label, it.action, it.weight, it.hFrac, it.yOffFrac, it.advance) } }
+        }
         if (split) {
             val modeLabel = if (kana) "あA" else "Aあ"
             val space = if (!kana) "space" else h.spaceLabel("空白")
@@ -185,7 +193,7 @@ class QwertyKeyboardView(
             listOf(Key(if (shift == 2) "⇪" else "⇧", "shift", 1.5f)) + letters(r[2]) + Key("⌫", "del", 1.5f),
             // ◄/► はスペースの右に並べる (長押しで続けて動く)。幅の合計は 10
             listOf(
-                Key(modeLabel, "mode", 1.3f), Key("記号", "symbol", 1.1f), Key(if (kana) "、" else ",", "punct:" + if (kana) "、" else ",", 0.9f),
+                Key(modeLabel, "mode", 1.3f), Key("?123", "symbol", 1.1f), Key(if (kana) "、" else ",", "punct:" + if (kana) "、" else ",", 0.9f),
                 Key(space, "space", 2.6f), Key("◀", "left", 0.9f), Key("▶", "right", 0.9f),
                 Key(if (kana) "。" else ".", "punct:" + if (kana) "。" else ".", 0.9f),
                 Key(h.enterLabel(), "enter", 1.4f),
@@ -206,12 +214,12 @@ class QwertyKeyboardView(
         val fit = fitScale(unit - 5 * dp, rowH - 6 * dp, 31 * dp, 61 * dp)   // 基準は幅 360dp・高さ 100% のキー (KeyboardView の fitScale)
         val out = ArrayList<Pair<Key, RectF>>()
         for ((ri, row) in rs.withIndex()) {
-            val total = row.sumOf { it.w.toDouble() }.toFloat()
+            val total = row.filter { it.advance }.sumOf { it.w.toDouble() }.toFloat()
             var x = (width - total * unit) / 2   // 9 字の段は真ん中に寄せる
             val top = 4 * dp + ri * rowH
             for (k in row) {
                 if (k.action == "gap") { x += k.w * unit; continue }   // 中央ギャップ: 描かず当たり判定にも入れない
-                val r = RectF(x, top, x + k.w * unit, top + rowH)
+                val r = RectF(x, top + k.yOffFrac * rowH, x + k.w * unit, top + (k.yOffFrac + k.hFrac) * rowH)
                 out.add(k to r)
                 rect.set(r.left + 2.5f * dp, r.top + 3 * dp, r.right - 2.5f * dp, r.bottom - 3 * dp)
                 val special = !k.action.startsWith("char:") && !k.action.startsWith("digit:") && k.action != "space"
@@ -230,7 +238,7 @@ class QwertyKeyboardView(
                 val label = if (k.action.startsWith("char:") && shift > 0) k.label.uppercase() else k.label
                 text.textSize = (if (label.length > 1) 13 else if (ri == 0) 16 else 19) * dp * fit
                 canvas.drawText(label, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
-                x += k.w * unit
+                if (k.advance) x += k.w * unit
             }
         }
         laidOut = out
@@ -356,7 +364,17 @@ class QwertyKeyboardView(
             a == "mode" -> h.cycleInputMode()
             a == "symbol" -> {
                 h.commitTopCandidate()
+                h.subMode = InputHandler.SubMode.NUMSYMBOL
+                h.updateView()
+            }
+            a.startsWith("sym:") -> h.insertSymbol(a.substring(4))   // 括弧は自動組入 (insertText) が効く
+            a == "palette" -> {
+                h.commitTopCandidate()
                 h.subMode = InputHandler.SubMode.SYMBOL
+                h.updateView()
+            }
+            a == "back" -> {
+                h.subMode = InputHandler.SubMode.KANA
                 h.updateView()
             }
         }

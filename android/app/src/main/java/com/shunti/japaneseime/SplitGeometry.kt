@@ -139,8 +139,15 @@ object SplitGeometry {
     fun menuClipColumnWidth(split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float = menuBlockWidth(split, gapPercent)
 
     // ---------------------------------------------------------------- QWERTY分割
-    /** キー1つ分。action="gap" は中央ギャップ (描かず、当たり判定にも入れない) */
-    data class KeySpec(val label: String, val action: String, val weight: Float)
+    /**
+     * キー1つ分。action="gap" は中央ギャップ (描かず、当たり判定にも入れない)。
+     * hFrac/yOffFrac は行高に対する高さ・縦位置 (非分割?123の左縦列 + - * / が3行分に4キー入るため)。
+     * advance=false のキーは次のキーの横位置を進めない (同じ列に縦に積む)。
+     */
+    data class KeySpec(
+        val label: String, val action: String, val weight: Float,
+        val hFrac: Float = 1f, val yOffFrac: Float = 0f, val advance: Boolean = true,
+    )
 
     /** 分割QWERTYの総weight。キー部10 + ギャップ (全幅比gで 10g/(1-g))。既定20%で12.5 */
     fun qwertySplitTotal(gapPercent: Int = GAP_DEFAULT_PERCENT): Float {
@@ -167,13 +174,56 @@ object SplitGeometry {
                 "vbnm".map { KeySpec(it.toString(), "char:$it", 0.875f) } + KeySpec("⌫", "del", 1.5f),
             listOf(
                 KeySpec(modeLabel, "mode", 1.5f),
-                KeySpec("記号", "symbol", 1.05f),
+                KeySpec("?123", "symbol", 1.05f),
                 KeySpec(if (kana) "、" else ",", "punct:" + if (kana) "、" else ",", 1.05f),
                 KeySpec(spaceLabel, "space", qwertySplitTotal(gapPercent) - 8.05f),   // 空白が差分連動して全行の合計を揃える
                 KeySpec("◀", "left", 0.95f),
                 KeySpec("▶", "right", 0.95f),
                 KeySpec(if (kana) "。" else ".", "punct:" + if (kana) "。" else ".", 1.05f),
                 KeySpec(enterLabel, "enter", 1.5f),
+            ),
+        )
+    }
+
+    // ---------------------------------------------------------------- ?123 (QWERTYの記号キー)
+    /**
+     * QWERTYの「?123」で開く数字・記号配列 (Gboard式、和之さん提示画像 2026-12-27)。
+     * 分割: 左 - + * / (){} √π×÷、右 123% 456= 789⌫、下段 あいう , !?# 空白(中央跨ぎ) 0 . ⏎。
+     * 非分割: 左縦列 + - * / (3行分に4キー)、123% / 456␣ / 789⌫、下段 あいう , !?# 0 = . ⏎。
+     * !?# は既存の記号パレット、あいうはQWERTYへ戻る。
+     */
+    fun numSymbolRows(split: Boolean, spaceLabel: String, enterLabel: String, gapPercent: Int = GAP_DEFAULT_PERCENT): List<List<KeySpec>> {
+        fun sym(c: String, w: Float) = KeySpec(c, "sym:$c", w)
+        fun dig(c: String, w: Float) = KeySpec(c, "digit:$c", w)
+        if (split) {
+            val total = qwertySplitTotal(gapPercent)
+            val col = 10f / 8f   // 左右ブロック各4列 (キー部10を8列で分ける。既定20%で1.25)
+            fun row(left: String, right: List<KeySpec>) =
+                left.map { sym(it.toString(), col) } + KeySpec("", "gap", total - 10f) + right
+            return listOf(
+                row("-+*/", listOf(dig("1", col), dig("2", col), dig("3", col), sym("%", col))),
+                row("(){}", listOf(dig("4", col), dig("5", col), dig("6", col), sym("=", col))),
+                row("√π×÷", listOf(dig("7", col), dig("8", col), dig("9", col), KeySpec("⌫", "del", col))),
+                listOf(
+                    KeySpec("あいう", "back", 1.5f), sym(",", col), KeySpec("!?#", "palette", col),
+                    KeySpec(spaceLabel, "space", total - 8f),   // 空白が中央ギャップを跨いで差分連動する
+                    dig("0", col), sym(".", col), KeySpec(enterLabel, "enter", 1.5f),
+                ),
+            )
+        }
+        val col = 2.25f   // 左縦列1 + 右4列×2.25 = 総weight10 (QWERTY非分割と同じ格子)
+        // 左縦列: 3行分の高さに +-*/ の4キーを等分して積む (最初の3つは横位置を進めない)
+        val left = "+-*/".mapIndexed { i, c ->
+            KeySpec(c.toString(), "sym:$c", 1f, hFrac = 0.75f, yOffFrac = i * 0.75f, advance = i == 3)
+        }
+        return listOf(
+            left + listOf(dig("1", col), dig("2", col), dig("3", col), sym("%", col)),
+            // 2・3行目の左は左縦列の分を空ける (gapは描かず当たり判定にも入れない。左縦列キーがそこを占める)
+            listOf(KeySpec("", "gap", 1f), dig("4", col), dig("5", col), dig("6", col), KeySpec(spaceLabel, "space", col)),
+            listOf(KeySpec("", "gap", 1f), dig("7", col), dig("8", col), dig("9", col), KeySpec("⌫", "del", col)),
+            listOf(
+                KeySpec("あいう", "back", 1.3f), sym(",", 1.1f), KeySpec("!?#", "palette", 1.1f),
+                dig("0", 3.1f), sym("=", 1.1f), sym(".", 0.9f), KeySpec(enterLabel, "enter", 1.4f),
             ),
         )
     }

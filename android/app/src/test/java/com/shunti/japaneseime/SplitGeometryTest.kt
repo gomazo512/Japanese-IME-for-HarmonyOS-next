@@ -134,6 +134,8 @@ class SplitGeometryTest {
             // ギャップは上4行に1つずつ、下段は空白が中央を跨ぐ
             assertEquals(listOf(1, 1, 1, 1, 0), rows.map { row -> row.count { it.action == "gap" } })
             assertTrue("space" in actions && "mode" in actions && "symbol" in actions && "enter" in actions)
+            // 記号キーはGboard式の?123表示
+            assertEquals("?123", rows.flatten().first { it.action == "symbol" }.label)
         }
     }
 
@@ -188,5 +190,43 @@ class SplitGeometryTest {
         // 既定20%は従来値
         assertEquals(12.5, SplitGeometry.qwertySplitTotal().toDouble(), 1e-6)
         assertEquals(0.1, SplitGeometry.flickColumnWidth(true).toDouble(), 1e-6)
+    }
+
+    @Test fun numSymbolRowsSplitAndNonSplit() {
+        // 分割 (画像2枚目): 左 -+*/ (){} √π×÷、右 123% 456= 789⌫、下段 あいう , !?# 空白 0 . ⏎
+        for (gap in listOf(10, 20, 35)) {
+            val rows = SplitGeometry.numSymbolRows(true, "␣", "改行", gap)
+            assertEquals(4, rows.size)
+            val total = SplitGeometry.qwertySplitTotal(gap)
+            for (row in rows) assertEquals(total.toDouble(), row.sumOf { it.weight.toDouble() }, 1e-5)
+            assertEquals(listOf(1, 1, 1, 0), rows.map { row -> row.count { it.action == "gap" } })
+            val labels = rows.map { row -> row.filter { it.action != "gap" }.map { it.label } }
+            assertEquals(listOf("-", "+", "*", "/", "1", "2", "3", "%"), labels[0])
+            assertEquals(listOf("(", ")", "{", "}", "4", "5", "6", "="), labels[1])
+            assertEquals(listOf("√", "π", "×", "÷", "7", "8", "9", "⌫"), labels[2])
+            assertEquals(listOf("あいう", ",", "!?#", "␣", "0", ".", "改行"), labels[3])
+            val actions = rows.flatten().map { it.action }
+            assertTrue("back" in actions && "palette" in actions && "space" in actions && "del" in actions && "enter" in actions)
+            for (d in "1234567890") assertTrue("digit:$d", "digit:$d" in actions)
+        }
+        // 非分割 (画像3枚目): 左縦列 +-*/ (3行分に4キー)、123% / 456␣ / 789⌫、下段 あいう , !?# 0 = . ⏎
+        val rows = SplitGeometry.numSymbolRows(false, "␣", "改行")
+        assertEquals(4, rows.size)
+        for (row in rows) {
+            assertEquals(10.0, row.filter { it.advance }.sumOf { it.weight.toDouble() }, 1e-6)
+        }
+        val left = rows[0].take(4)
+        assertEquals(listOf("+", "-", "*", "/"), left.map { it.label })
+        assertEquals(listOf(0f, 0.75f, 1.5f, 2.25f), left.map { it.yOffFrac })
+        assertTrue(left.all { it.hFrac == 0.75f })
+        assertEquals(listOf(false, false, false, true), left.map { it.advance })
+        val labels = rows.map { row -> row.filter { it.action != "gap" }.map { it.label } }
+        assertEquals(listOf("+", "-", "*", "/", "1", "2", "3", "%"), labels[0])
+        assertEquals(listOf("4", "5", "6", "␣"), labels[1])
+        assertEquals(listOf("7", "8", "9", "⌫"), labels[2])
+        assertEquals(listOf("あいう", ",", "!?#", "0", "=", ".", "改行"), labels[3])
+        val actions = rows.flatten().map { it.action }
+        assertTrue("back" in actions && "palette" in actions && "space" in actions && "del" in actions && "enter" in actions)
+        for (d in "1234567890") assertTrue("digit:$d", "digit:$d" in actions)
     }
 }

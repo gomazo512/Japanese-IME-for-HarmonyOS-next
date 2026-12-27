@@ -43,7 +43,7 @@ class InputHandler(
     /** BUNSETSU = 文節ごとに選ぶ (HarmonyOS 版と同じ。読み全体を AI 変換した 1 位の語の区切りで分ける) */
     enum class InputState { IDLE, COMPOSING, SELECTING, BUNSETSU }
     enum class InputMode { HIRAGANA, ALPHANUMERIC }
-    enum class SubMode { KANA, NUMERIC, SYMBOL, EMOJI, MENU }
+    enum class SubMode { KANA, NUMERIC, SYMBOL, EMOJI, MENU, NUMSYMBOL }   // NUMSYMBOL = QWERTYの?123で開く数字・記号配列
 
     var inputState = InputState.IDLE
         private set

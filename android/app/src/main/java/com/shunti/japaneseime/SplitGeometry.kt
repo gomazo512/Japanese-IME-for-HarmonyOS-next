@@ -141,12 +141,14 @@ object SplitGeometry {
     // ---------------------------------------------------------------- QWERTY分割
     /**
      * キー1つ分。action="gap" は中央ギャップ (描かず、当たり判定にも入れない)。
-     * hFrac/yOffFrac は行高に対する高さ・縦位置 (非分割?123の左縦列 + - * / が3行分に4キー入るため)。
+     * hFrac/yOffFrac は行高に対する高さ・縦位置 (非分割?123の左縦列が3行分に4キー入るため)。
      * advance=false のキーは次のキーの横位置を進めない (同じ列に縦に積む)。
+     * scrollColumn=true のキーは左縦列のスクロール対象 (表示は上3行分に切り取り、当たり判定もその範囲)。
      */
     data class KeySpec(
         val label: String, val action: String, val weight: Float,
         val hFrac: Float = 1f, val yOffFrac: Float = 0f, val advance: Boolean = true,
+        val scrollColumn: Boolean = false,
     )
 
     /** 分割QWERTYの総weight。キー部10 + ギャップ (全幅比gで 10g/(1-g))。既定20%で12.5 */
@@ -186,13 +188,30 @@ object SplitGeometry {
     }
 
     // ---------------------------------------------------------------- ?123 (QWERTYの記号キー)
+    /** 非分割?123の左縦列 (Gboard式)。上3行分に4キー見え、縦スクロールで ( ) が現れる */
+    const val NUMSYMBOL_LEFT_KEYS = "+-*/()"
+    const val NUMSYMBOL_LEFT_KEY_H = 0.75f   // 左縦列キー1つの高さ (行高に対する割合)
+    // 左縦列のスクロール上限 (行高単位): 全6キー×0.75 - 表示3行 = 1.5 (2キー分)
+    const val NUMSYMBOL_LEFT_MAX_SCROLL = 1.5f
+
+    /** 左縦列スクロール量 (行高単位) を範囲に丸める */
+    fun clampNumSymbolLeftScroll(scrollRows: Float): Float =
+        scrollRows.coerceIn(0f, NUMSYMBOL_LEFT_MAX_SCROLL)
+
+    /** 指を離したとき、左縦列スクロールをキー1つ分 (0.75行) の刻みに寄せる */
+    fun snapNumSymbolLeftScroll(scrollRows: Float): Float =
+        clampNumSymbolLeftScroll(
+            Math.round(clampNumSymbolLeftScroll(scrollRows) / NUMSYMBOL_LEFT_KEY_H) * NUMSYMBOL_LEFT_KEY_H,
+        )
+
     /**
      * QWERTYの「?123」で開く数字・記号配列 (Gboard式、和之さん提示画像 2026-12-27)。
      * 分割: 左 - + * / (){} √π×÷、右 123% 456= 789⌫、下段 あいう , !?# 空白(中央跨ぎ) 0 . ⏎。
-     * 非分割: 左縦列 + - * / (3行分に4キー)、123% / 456␣ / 789⌫、下段 あいう , !?# 0 = . ⏎。
-     * !?# は既存の記号パレット、あいうはQWERTYへ戻る。
+     * 非分割: 左縦列 + - * / ( ) (3行分に4キー、縦スクロールで括弧が現れる)、123% / 456␣ / 789⌫、
+     * 下段 あいう , !?# 0 = . ⏎。leftScrollRows は左縦列のスクロール量 (行高単位、分割時は無効)。
+     * !?# は既存の記号パレット、あいうはQWERTYへ戻る。括弧は自動組入が効く。
      */
-    fun numSymbolRows(split: Boolean, spaceLabel: String, enterLabel: String, gapPercent: Int = GAP_DEFAULT_PERCENT): List<List<KeySpec>> {
+    fun numSymbolRows(split: Boolean, spaceLabel: String, enterLabel: String, gapPercent: Int = GAP_DEFAULT_PERCENT, leftScrollRows: Float = 0f): List<List<KeySpec>> {
         fun sym(c: String, w: Float) = KeySpec(c, "sym:$c", w)
         fun dig(c: String, w: Float) = KeySpec(c, "digit:$c", w)
         if (split) {
@@ -212,9 +231,15 @@ object SplitGeometry {
             )
         }
         val col = 2.25f   // 左縦列1 + 右4列×2.25 = 総weight10 (QWERTY非分割と同じ格子)
-        // 左縦列: 3行分の高さに +-*/ の4キーを等分して積む (最初の3つは横位置を進めない)
-        val left = "+-*/".mapIndexed { i, c ->
-            KeySpec(c.toString(), "sym:$c", 1f, hFrac = 0.75f, yOffFrac = i * 0.75f, advance = i == 3)
+        // 左縦列: +-*/() の6キーを3行分の表示枠に積む (最後以外は横位置を進めない)。
+        // スクロール量だけ縦位置をずらし、枠外は描画・当たり判定で切り取る (QwertyKeyboardView)
+        val scroll = clampNumSymbolLeftScroll(leftScrollRows)
+        val left = NUMSYMBOL_LEFT_KEYS.mapIndexed { i, c ->
+            KeySpec(
+                c.toString(), "sym:$c", 1f,
+                hFrac = NUMSYMBOL_LEFT_KEY_H, yOffFrac = i * NUMSYMBOL_LEFT_KEY_H - scroll,
+                advance = i == NUMSYMBOL_LEFT_KEYS.lastIndex, scrollColumn = true,
+            )
         }
         return listOf(
             left + listOf(dig("1", col), dig("2", col), dig("3", col), sym("%", col)),

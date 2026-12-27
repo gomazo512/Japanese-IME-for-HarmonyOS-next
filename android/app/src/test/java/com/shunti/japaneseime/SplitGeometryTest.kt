@@ -209,19 +209,36 @@ class SplitGeometryTest {
             assertTrue("back" in actions && "palette" in actions && "space" in actions && "del" in actions && "enter" in actions)
             for (d in "1234567890") assertTrue("digit:$d", "digit:$d" in actions)
         }
-        // 非分割 (画像3枚目): 左縦列 +-*/ (3行分に4キー)、123% / 456␣ / 789⌫、下段 あいう , !?# 0 = . ⏎
+        // 非分割 (画像3枚目): 左縦列 +-*/() (3行分に4キー、スクロールで括弧)、123% / 456␣ / 789⌫、下段 あいう , !?# 0 = . ⏎
         val rows = SplitGeometry.numSymbolRows(false, "␣", "改行")
         assertEquals(4, rows.size)
         for (row in rows) {
             assertEquals(10.0, row.filter { it.advance }.sumOf { it.weight.toDouble() }, 1e-6)
         }
-        val left = rows[0].take(4)
-        assertEquals(listOf("+", "-", "*", "/"), left.map { it.label })
-        assertEquals(listOf(0f, 0.75f, 1.5f, 2.25f), left.map { it.yOffFrac })
-        assertTrue(left.all { it.hFrac == 0.75f })
-        assertEquals(listOf(false, false, false, true), left.map { it.advance })
+        val left = rows[0].take(6)
+        assertEquals(listOf("+", "-", "*", "/", "(", ")"), left.map { it.label })
+        assertEquals(listOf("sym:+", "sym:-", "sym:*", "sym:/", "sym:(", "sym:)"), left.map { it.action })
+        assertEquals(listOf(0f, 0.75f, 1.5f, 2.25f, 3f, 3.75f), left.map { it.yOffFrac })
+        assertTrue(left.all { it.hFrac == 0.75f && it.scrollColumn })
+        assertEquals(listOf(false, false, false, false, false, true), left.map { it.advance })
+        // スクロール上限 (1.5行=2キー分) では */() が枠内に入り、+- は枠の上へ出る
+        val scrolled = SplitGeometry.numSymbolRows(false, "␣", "改行", leftScrollRows = 1.5f)[0].take(6)
+        assertEquals(listOf(-1.5f, -0.75f, 0f, 0.75f, 1.5f, 2.25f), scrolled.map { it.yOffFrac })
+        // 範囲外のスクロール量は丸められ、離したときはキー刻み (0.75行) に寄る
+        assertEquals(0f, SplitGeometry.clampNumSymbolLeftScroll(-1f))
+        assertEquals(1.5f, SplitGeometry.clampNumSymbolLeftScroll(9f))
+        assertEquals(0f, SplitGeometry.snapNumSymbolLeftScroll(0.3f))
+        assertEquals(0.75f, SplitGeometry.snapNumSymbolLeftScroll(0.5f))
+        assertEquals(1.5f, SplitGeometry.snapNumSymbolLeftScroll(1.4f))
+        // 分割側はスクロール量によらず現行維持 (スクロール対象キーなし)
+        val splitRows = SplitGeometry.numSymbolRows(true, "␣", "改行", leftScrollRows = 1.5f)
+        assertTrue(splitRows.flatten().none { it.scrollColumn })
+        assertEquals(
+            SplitGeometry.numSymbolRows(true, "␣", "改行").map { row -> row.map { it.label } },
+            splitRows.map { row -> row.map { it.label } },
+        )
         val labels = rows.map { row -> row.filter { it.action != "gap" }.map { it.label } }
-        assertEquals(listOf("+", "-", "*", "/", "1", "2", "3", "%"), labels[0])
+        assertEquals(listOf("+", "-", "*", "/", "(", ")", "1", "2", "3", "%"), labels[0])
         assertEquals(listOf("4", "5", "6", "␣"), labels[1])
         assertEquals(listOf("7", "8", "9", "⌫"), labels[2])
         assertEquals(listOf("あいう", ",", "!?#", "0", "=", ".", "改行"), labels[3])

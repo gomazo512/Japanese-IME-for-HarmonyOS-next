@@ -15,6 +15,7 @@ import android.view.View
  * QWERTY のキーボード (HarmonyOS 版 components/KeyboardView.ets)。かなモードではローマ字で打つ。
  * 5 段: 数字 / q〜p / a〜l (かなでは最後に ー) / ⇧ z〜m ⌫ / [あA1] [?123] [、] [空白] [。] [確定]。
  * ?123 で数字・記号配列 (4段、SplitGeometry.numSymbolRows) に切り替わり、!?# で記号パレット、あいうで戻る。
+ * 非分割?123の左縦列 (演算子と括弧) は縦スクロールでき、ドラッグで括弧が現れる (タップは入力)。
  * 配置の表は Tables (HarmonyOS 版から生成)。描画も当たり判定も自前。
  */
 @SuppressLint("ViewConstructor")
@@ -38,11 +39,19 @@ class QwertyKeyboardView(
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
     private val rect = RectF()
 
-    /** キー 1 つ: 表示・動作・幅 (1 = 普通のキー)。hFrac/yOffFrac/advance は非分割?123の左縦列用 */
+    /** キー 1 つ: 表示・動作・幅 (1 = 普通のキー)。hFrac/yOffFrac/advance/scrollColumn は非分割?123の左縦列用 */
     private class Key(
         val label: String, val action: String, val w: Float = 1f,
         val hFrac: Float = 1f, val yOffFrac: Float = 0f, val advance: Boolean = true,
+        val scrollColumn: Boolean = false,
     )
+
+    // 非分割?123左縦列のスクロール量 (行高単位、0〜1.5)。?123を開くたび先頭 (+-*/) に戻す
+    private var leftScrollRows = 0f
+    private var scrollCandidate = false   // 左縦列を押している (タップかスクロールか未確定)
+    private var scrolling = false         // 左縦列をドラッグ中 (離してもキーを打たない)
+    private var scrollStartY = 0f
+    private var scrollStartRows = 0f
 
     private var shift = 0   // 0 なし, 1 次の 1 字だけ大文字, 2 ずっと大文字
     private var pressed: Key? = null
@@ -169,8 +178,8 @@ class QwertyKeyboardView(
 
     private fun rows(): List<List<Key>> {
         if (h.subMode == InputHandler.SubMode.NUMSYMBOL) {
-            return SplitGeometry.numSymbolRows(split, h.spaceLabel("␣"), h.enterLabel(), gapPercent)
-                .map { row -> row.map { Key(it.label, it.action, it.weight, it.hFrac, it.yOffFrac, it.advance) } }
+            return SplitGeometry.numSymbolRows(split, h.spaceLabel("␣"), h.enterLabel(), gapPercent, leftScrollRows)
+                .map { row -> row.map { Key(it.label, it.action, it.weight, it.hFrac, it.yOffFrac, it.advance, it.scrollColumn) } }
         }
         if (split) {
             val modeLabel = if (kana) "あA" else "Aあ"
@@ -220,12 +229,23 @@ class QwertyKeyboardView(
             for (k in row) {
                 if (k.action == "gap") { x += k.w * unit; continue }   // 中央ギャップ: 描かず当たり判定にも入れない
                 val r = RectF(x, top + k.yOffFrac * rowH, x + k.w * unit, top + (k.yOffFrac + k.hFrac) * rowH)
-                out.add(k to r)
+                // 左縦列は上3行分の枠で切り取る (枠外のキーは描かず、当たらない)
+                val hit = if (k.scrollColumn) {
+                    RectF(r.left, maxOf(r.top, 4 * dp), r.right, minOf(r.bottom, 4 * dp + 3 * rowH))
+                } else r
+                if (hit.height() > 0f) out.add(k to hit)
+                if (k.scrollColumn) {
+                    canvas.save()
+                    canvas.clipRect(r.left, 4 * dp, r.right, 4 * dp + 3 * rowH)
+                }
                 rect.set(r.left + 2.5f * dp, r.top + 3 * dp, r.right - 2.5f * dp, r.bottom - 3 * dp)
                 val special = !k.action.startsWith("char:") && !k.action.startsWith("digit:") && k.action != "space"
+                // 左縦列はスクロールでキーが作り直されるため、押下表示はラベルで照合する
+                val isPressed = k === pressed ||
+                    (k.scrollColumn && pressed?.scrollColumn == true && k.label == pressed?.label)
                 keyPaint.color = theme.getValue(
                     when {
-                        k === pressed -> if (special) "funcBg" else "accentSoft"
+                        isPressed -> if (special) "funcBg" else "accentSoft"
                         k.action == "enter" && h.inputState != InputHandler.InputState.IDLE -> "accent"
                         k.action == "shift" && shift > 0 -> "accent"
                         special -> "specialBg"
@@ -238,6 +258,7 @@ class QwertyKeyboardView(
                 val label = if (k.action.startsWith("char:") && shift > 0) k.label.uppercase() else k.label
                 text.textSize = (if (label.length > 1) 13 else if (ri == 0) 16 else 19) * dp * fit
                 canvas.drawText(label, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
+                if (k.scrollColumn) canvas.restore()
                 if (k.advance) x += k.w * unit
             }
         }
@@ -255,12 +276,23 @@ class QwertyKeyboardView(
                 if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
                     // 2 本目の指 (速い打鍵) が来たらなぞりはやめる。なぞりと決まった後なら前の指は打鍵にしない
                     if (gActive) pressed = null
+                    if (scrolling) {   // スクロール中に2本目が来たら、その場で寄せて終わる (打鍵にしない)
+                        leftScrollRows = SplitGeometry.snapNumSymbolLeftScroll(leftScrollRows)
+                        pressed = null
+                    }
+                    scrollCandidate = false
+                    scrolling = false
                     resetGlide()
                     release()
                 }
                 val i = e.actionIndex
                 activeId = e.getPointerId(i)
                 pressed = keyAt(e.getX(i), e.getY(i))
+                // 左縦列はタップ (入力) と縦ドラッグ (スクロール) の両方を受ける
+                scrollCandidate = pressed?.scrollColumn == true
+                scrolling = false
+                scrollStartY = e.getY(i)
+                scrollStartRows = leftScrollRows
                 if (e.actionMasked == MotionEvent.ACTION_DOWN && glide && !split) {   // 分割時はギャップを跨げないのでグライド無効 (設定は保持)
                     resetGlide()
                     gTrack = onGlideKey(e.getX(i), e.getY(i))
@@ -298,6 +330,21 @@ class QwertyKeyboardView(
                         return true
                     }
                 }
+                // 左縦列: 縦に一定以上動いたらスクロールと決め、キーの打鍵にはしない
+                if (scrollCandidate && i >= 0) {
+                    val dy = e.getY(i) - scrollStartY
+                    if (!scrolling && Math.abs(dy) > SCROLL_SLOP_DP * dp) {
+                        scrolling = true
+                        cancelLong()
+                        pressed = null
+                    }
+                    if (scrolling) {
+                        val rowH = (height - 8 * dp) / 4f   // ?123配列は4段
+                        leftScrollRows = SplitGeometry.clampNumSymbolLeftScroll(scrollStartRows - dy / rowH)
+                        invalidate()
+                        return true
+                    }
+                }
                 val k = if (i >= 0) keyAt(e.getX(i), e.getY(i)) else null
                 if (k != null && k !== pressed && pressed?.action !in setOf("del", "left", "right")) {
                     cancelLong()
@@ -316,11 +363,24 @@ class QwertyKeyboardView(
                     invalidate()
                     return true
                 }
+                if (scrolling && e.getPointerId(e.actionIndex) == activeId) {   // スクロールの終わり: キー刻みに寄せ、打鍵にしない
+                    leftScrollRows = SplitGeometry.snapNumSymbolLeftScroll(leftScrollRows)
+                    scrolling = false
+                    scrollCandidate = false
+                    pressed = null
+                    activeId = -1
+                    invalidate()
+                    return true
+                }
+                scrollCandidate = false
                 gTrack = false
                 if (e.getPointerId(e.actionIndex) == activeId) release()   // 前の指が後から離れたときは確定済み
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
+                if (scrolling) leftScrollRows = SplitGeometry.snapNumSymbolLeftScroll(leftScrollRows)
+                scrollCandidate = false
+                scrolling = false
                 resetGlide()
                 stopRepeat()
                 cancelLong()
@@ -364,6 +424,7 @@ class QwertyKeyboardView(
             a == "mode" -> h.cycleInputMode()
             a == "symbol" -> {
                 h.commitTopCandidate()
+                leftScrollRows = 0f   // 左縦列は先頭 (+-*/) から
                 h.subMode = InputHandler.SubMode.NUMSYMBOL
                 h.updateView()
             }
@@ -419,5 +480,7 @@ class QwertyKeyboardView(
         private const val GLIDE_KEYS = "qwertyuiopasdfghjkl-zxcvbnm"
         // 押した所からキーの横の間隔のこの倍だけ動いたらなぞりとみなす (打鍵のずれでは届かない)
         private const val GLIDE_START = 0.8
+        // 左縦列で縦にこのdp以上動いたらスクロールとみなす (タップのずれでは届かない)
+        private const val SCROLL_SLOP_DP = 10f
     }
 }

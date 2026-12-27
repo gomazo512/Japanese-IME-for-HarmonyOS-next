@@ -473,11 +473,21 @@ class InputHandler(
     }
 
     /**
-     * 句読点のキー (、。！？… と英数の , . など)。何も打っていない時は、設定「句読点を入力中の文字にする」がオンなら入力中の文字に
-     * (続けて打った字と一緒に変換・確定する。issue #88)、オフなら前と同じくすぐ確定する
+     * 句読点のキー (、。！？… と英数の , . など)。設定「句読点を入力中の文字にする」がオンなら入力中の文字に足し
+     * (続けて打った字と一緒に変換・確定する。issue #88)、オフなら未確定を先に確定してから句読点を入れる。
+     * 以前はオフでも未確定があると足していたため、句読点で確定しなかった (2026-12-27 修正)。
+     * 確定してから入れるので、句読点が文末へずれることもない。
      */
     fun handlePunctKey(p: String) {
-        if (inputState == InputState.IDLE && !settings.punctComposing) { insertText(p); latinWord = "" } else handleDirectKana(p)
+        when (PunctKey.action(settings.punctComposing, inputState != InputState.IDLE || composingText.isNotEmpty())) {
+            PunctKey.Action.COMPOSING -> handleDirectKana(p)
+            PunctKey.Action.INSERT -> { insertText(p); latinWord = "" }
+            PunctKey.Action.COMMIT_THEN_INSERT -> {
+                commitAllComposing()
+                insertText(p)
+                latinWord = ""
+            }
+        }
     }
 
     /** 入力を始めるとき: 文脈 (カーソルの左) を読み、確定の後の帯を消す */
@@ -720,6 +730,11 @@ class InputHandler(
             handleEnterKey()
             return
         }
+        commitAllComposing()
+    }
+
+    /** 未確定の残りを全部確定する (⏎長押し・句読点設定オフ時の句読点で共通) */
+    private fun commitAllComposing() {
         if (dropIfTaken()) return
         dismissPendingInferred()
         flushLiveNow()
@@ -741,7 +756,7 @@ class InputHandler(
                 if (liveTop() != null && romaji.pending().isEmpty() && conversionEnd == 0) commitTopCandidate()
                 else commitRaw(confirm = true)
             }
-            InputState.IDLE -> handleEnterKey()
+            InputState.IDLE -> Unit   // 未確定なし (⏎長押しは手前で通常⏎に振り分け済み。句読点ではそのまま入れる)
         }
     }
 

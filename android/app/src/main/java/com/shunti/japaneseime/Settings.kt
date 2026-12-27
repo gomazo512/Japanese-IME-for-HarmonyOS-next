@@ -116,7 +116,7 @@ class Settings(context: Context) {
         get() = p.getBoolean("liveDisplay", false)
         set(v) = p.edit().putBoolean("liveDisplay", v).apply()
 
-    /** 何も打っていない時の句読点 (、。！？…) を、すぐ確定せず入力中の文字にする (issue #88。Gboard・ATOK と同じ。既定はオン) */
+    /** 句読点 (、。！？…) を入力中の文字に足す (issue #88。Gboard・ATOK と同じ。既定はオン)。オフなら未確定を先に確定してから句読点を入れる */
     var punctComposing: Boolean
         get() = p.getBoolean("punctComposing", true)
         set(v) = p.edit().putBoolean("punctComposing", v).apply()

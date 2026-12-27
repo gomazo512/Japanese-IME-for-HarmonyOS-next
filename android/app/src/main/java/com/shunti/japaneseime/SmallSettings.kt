@@ -93,3 +93,17 @@ object EnterLongPress {
     fun action(hasComposing: Boolean): Action =
         if (hasComposing) Action.COMMIT_ALL else Action.NORMAL_ENTER
 }
+
+/**
+ * 句読点キーの判定。設定「句読点を入力中の文字にする」がオンなら未確定へ足し、
+ * オフなら未確定を先に確定してから句読点を入れる (未確定が無ければそのまま入れる)。
+ * オフでも未確定へ足していたため、句読点で確定しなかった不具合の修正 (2026-12-27)。
+ */
+object PunctKey {
+    enum class Action { COMPOSING, INSERT, COMMIT_THEN_INSERT }
+    fun action(punctComposing: Boolean, hasComposing: Boolean): Action = when {
+        punctComposing -> Action.COMPOSING
+        hasComposing -> Action.COMMIT_THEN_INSERT
+        else -> Action.INSERT
+    }
+}

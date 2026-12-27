@@ -71,4 +71,13 @@ class SmallSettingsTest {
         assertEquals(EnterLongPress.Action.COMMIT_ALL, EnterLongPress.action(hasComposing = true))
         assertEquals(EnterLongPress.Action.NORMAL_ENTER, EnterLongPress.action(hasComposing = false))
     }
+
+    @Test fun punctKey() {
+        // 設定オン: 未確定の有無によらず未確定へ足す (現行維持)
+        assertEquals(PunctKey.Action.COMPOSING, PunctKey.action(punctComposing = true, hasComposing = true))
+        assertEquals(PunctKey.Action.COMPOSING, PunctKey.action(punctComposing = true, hasComposing = false))
+        // 設定オフ: 未確定があれば先に確定してから句読点 (不具合修正)、無ければそのまま入れる
+        assertEquals(PunctKey.Action.COMMIT_THEN_INSERT, PunctKey.action(punctComposing = false, hasComposing = true))
+        assertEquals(PunctKey.Action.INSERT, PunctKey.action(punctComposing = false, hasComposing = false))
+    }
 }

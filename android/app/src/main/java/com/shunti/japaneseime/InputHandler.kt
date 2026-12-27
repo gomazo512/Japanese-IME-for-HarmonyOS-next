@@ -159,8 +159,11 @@ class InputHandler(
     // kind: 0 入れた・1 消した・2 カーソルを動かした (at = 動かす前の位置)。t は続けて消した分をまとめるための時刻
     private class HostOp(val kind: Int, var text: String, var at: Int, var t: Long = System.currentTimeMillis()) {
         var learn: Learning.Undo? = null   // この確定で学習に足す前の値 (取消で戻す)
+        var reading: String? = null        // この確定の読み (取消で未確定へ復元する。読みの無い確定は null)
+        var ctxBefore: String? = null      // 確定前の文脈 (読みを復元したときの変換の文脈)
     }
     private val hostUndoStack = ArrayList<HostOp>()
+    private var restoredReading: String? = null   // 取消で復元した未確定の読み (手付かずなら再度の取消で前の操作へ遡る)
 
     init {
         UnknownWordLearner.hasWord = { r, s -> host.ai?.hasWord(r, s) ?: false }
@@ -557,6 +560,7 @@ class InputHandler(
         if (inputState != InputState.COMPOSING || composingText.isEmpty()) return
         val next = tables.VARIANT_CYCLE[composingText.takeLast(1)] ?: return
         composingText = composingText.dropLast(1) + next
+        restoredReading = null
         updateCandidates()
     }
 
@@ -572,6 +576,7 @@ class InputHandler(
         val last = composingText.takeLast(1)
         val next = variantTarget(last, kind, tables.VARIANT_CYCLE) ?: return
         composingText = composingText.dropLast(1) + next
+        restoredReading = null
         updateCandidates()
     }
 
@@ -752,9 +757,13 @@ class InputHandler(
         val left = ctx
         insertText(text)
         if (reading != null && reading.isNotEmpty() && text.isNotEmpty()) retype = Retype(reading, text, left, text.length, SystemClock.uptimeMillis())
-        if (undo == null) return
-        hostUndoStack.lastOrNull()?.takeIf { it !== last }?.learn = undo
-        saveLearningSoon()
+        // 取消で読みを未確定へ復元できるよう、学習が無い確定にも読みと確定前の文脈を付ける
+        hostUndoStack.lastOrNull()?.takeIf { it !== last }?.let { op ->
+            op.reading = UndoRestore.storedReading(reading, text, privateField)
+            op.ctxBefore = left
+            op.learn = undo
+        }
+        if (undo != null) saveLearningSoon()
     }
 
     private var learningSavePending = false
@@ -1080,6 +1089,7 @@ class InputHandler(
         }
         composingShown = ""
         fieldHadComposing = false
+        restoredReading = null
         composingUndoStack.clear()
         composingText = ""
         composingWatermark = ""
@@ -1504,21 +1514,41 @@ class InputHandler(
     // ---------------------------------------------------------------- 取消
     /**
      * 取消キー。入力中ならその場で 1 文字ずつ戻す。確定済みなら、入力欄への直前の操作 (入れた・消した) を
-     * 起きた位置まで戻って取り消す (本当の元に戻すと同じ順序で遡る)
+     * 起きた位置まで戻って取り消す (本当の元に戻すと同じ順序で遡る)。
+     * 読みを保持した確定は、確定文字を消して読みを未確定へ復元する (Mozkey の確定取り消しと同じ型。
+     * 学習の取消も維持)。復元した未確定が手付かずのまま再度押すと、その未確定を捨てて前の操作へ遡る。
      */
     fun undoLastDeletion() {
         if (dropIfTaken()) return
         dismissPendingInferred()
-        if (inputState != InputState.IDLE) {
-            val ch = composingUndoStack.removeLastOrNull() ?: return
-            if (inputState == InputState.BUNSETSU) leaveBunsetsu()
-            if (inputState == InputState.SELECTING) inputState = InputState.COMPOSING   // 候補を確定せず、読みへ戻す
-            handleDirectKana(ch)
-            return
+        val next = hostUndoStack.lastOrNull()
+        val action = UndoRestore.action(
+            idle = inputState == InputState.IDLE,
+            composingUndoEmpty = composingUndoStack.isEmpty(),
+            untouchedRestored = inputState == InputState.COMPOSING &&
+                UndoRestore.isUntouchedRestored(composingText, restoredReading),
+            nextKind = next?.kind,
+            nextReading = next?.reading,
+        )
+        when (action) {
+            UndoRestore.Action.NONE -> return
+            UndoRestore.Action.RESTORE_DELETED_CHAR -> {
+                val ch = composingUndoStack.removeLastOrNull() ?: return
+                if (inputState == InputState.BUNSETSU) leaveBunsetsu()
+                if (inputState == InputState.SELECTING) inputState = InputState.COMPOSING   // 候補を確定せず、読みへ戻す
+                handleDirectKana(ch)
+                return
+            }
+            UndoRestore.Action.DISCARD_RESTORED_THEN_UNDO -> {
+                // 復元した読みを捨てて (入力欄の未確定も消す)、前の操作の取消へ続ける
+                resetComposition()
+            }
+            else -> Unit
         }
         retype = null
         val op = hostUndoStack.removeLastOrNull() ?: return
         val ic = host.ic ?: return
+        var restore: String? = null
         ic.beginBatchEdit()
         if (op.kind == 2) {
             ic.setSelection(op.at, op.at)
@@ -1531,12 +1561,31 @@ class InputHandler(
                 // その確定で覚えたことも戻す (PC と同じ)。節が閉じて数えた文の流れは戻らない
                 op.learn?.let { learning.restore(it); saveLearningSoon() }
                 repeat(op.text.length) { SentenceFlow.backspace() }
+                restore = op.reading
             }
         } else {
             ic.setSelection(op.at, op.at)
             ic.commitText(op.text, 1)
         }
         ic.endBatchEdit()
+        val reading = restore ?: return
+        // 読みを未確定として復元する。文脈も確定前に戻し、候補を出し直す
+        ctx = op.ctxBefore ?: ctx
+        predictions = emptyList()
+        suggestions = emptyList()
+        glideRep = null
+        romaji.reset()
+        rawKeys.setLength(0)
+        keysValid = false   // 打ったキーの並びは復元できない (英字混じり読みの打ち分けに使わない)
+        alphaRun = false
+        composingUndoStack.clear()
+        composingText = reading
+        composingWatermark = reading
+        conversionEnd = 0
+        selectedCandidateIndex = 0
+        inputState = InputState.COMPOSING
+        restoredReading = reading
+        updateCandidates()
     }
 
     // ---------------------------------------------------------------- 入力欄への出力
@@ -1775,6 +1824,7 @@ class InputHandler(
     private var liveGen = 0
 
     private fun afterTyped() {
+        restoredReading = null   // 打ち足したら復元直後の未確定ではない (連鎖取消の対象から外す)
         if (!(settings.liveDisplay && settings.liveWait) || inputState != InputState.COMPOSING || composingText.isEmpty()) {
             updateCandidates()
             return

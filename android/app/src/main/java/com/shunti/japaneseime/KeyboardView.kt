@@ -35,7 +35,7 @@ class KeyboardView(
     var rowH = 56 * dp
     var hints = true   // フリックの上下左右の小さい字を出すか (設定)
     var guide = true   // フリックガイド (十字ガイド) を出すか (設定)。KkcIme が決める
-    var guideAbove = true   // ガイドを指で隠れないよう押したキーの上へ1段ずらすか (設定)。KkcIme が決める
+    var guideAbove = true   // ガイドを指で隠れないよう中央セルを押したキーの2段上へずらすか (設定)。KkcIme が決める
     var split = false  // 分割表示 (8列+中央ギャップ)。KkcIme が画面幅と設定から決める
         set(v) { if (field != v) { field = v; invalidate() } }
     var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
@@ -233,7 +233,7 @@ class KeyboardView(
             val placed = FlickGuide.place(
                 listOf(FlickGuide.Cell(TurnTables.TRIM_OUTPUT, 0f, 0f, cellW, cellH, selected = true)),
                 cx, cy, width.toFloat(), height.toFloat(), 2 * dp,
-                offsetY = if (guideAbove) -rowH else 0f,
+                offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
             )
             drawGuideCells(canvas, placed, cellH)
             return
@@ -262,11 +262,12 @@ class KeyboardView(
             )
         }
         if (cells.size <= 1 && t == null) return   // フリック先が無いキーでは出さない
-        // 上へずらす設定なら全体を1段分上げ、中央セルが押したキーの上の段に来るようにする
-        // (下セルが押したキーの位置。最上段など入り切らない所は画面端クランプで戻る)
+        // 上へずらす設定なら全体を2段分上げ、中央セルが押したキーの2段上に来るようにする
+        // (下セルも押したキーの1段上で、十字全体が指より上。フリック・ターンの追従も同じずらし。
+        //  上2段のキーなど入り切らない所は画面端クランプで切れない位置まで戻る)
         val placed = FlickGuide.place(
             cells, cx, cy, width.toFloat(), height.toFloat(), 2 * dp,
-            offsetY = if (guideAbove) -rowH else 0f,
+            offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
         )
         drawGuideCells(canvas, placed, cellH)
         // 字の大きさをキー描画用に戻す (次の onDraw で当て直すが、念のため)

@@ -59,20 +59,47 @@ class FlickGuideTest {
     }
 
     @Test
-    fun aboveOffsetLiftsWholeGuideByOneRow() {
-        // 上へ1段 (ピッチ分) ずらすと、中央が押したキーの上の段、下セルが押したキーの位置に来る
-        val placed = FlickGuide.place(cross(), 300f, 300f, 1000f, 1000f, 4f, offsetY = -80f)
+    fun aboveOffsetLiftsWholeGuideByTwoRows() {
+        // 上部表示オンでは2段分 (ピッチの2倍) ずらし、中央が押したキーの2段上、
+        // 下セルも押したキーの1段上に来て、十字全体が指より上になる。オフではずらさない
+        assertEquals(-160f, FlickGuide.aboveOffsetY(80f, enabled = true), 0.01f)
+        assertEquals(0f, FlickGuide.aboveOffsetY(80f, enabled = false), 0.01f)
+        val placed = FlickGuide.place(
+            cross(), 300f, 300f, 1000f, 1000f, 4f,
+            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
+        )
         val byLabel = placed.associateBy { it.label }
-        assertEquals(220f, byLabel.getValue("あ").cy, 0.01f)
-        assertEquals(140f, byLabel.getValue("う").cy, 0.01f)
-        assertEquals(300f, byLabel.getValue("お").cy, 0.01f)
+        assertEquals(140f, byLabel.getValue("あ").cy, 0.01f)
+        assertEquals(60f, byLabel.getValue("う").cy, 0.01f)
+        assertEquals(220f, byLabel.getValue("お").cy, 0.01f)
         assertEquals(300f, byLabel.getValue("あ").cx, 0.01f)
     }
 
     @Test
+    fun aboveOffsetFollowsTurnGuide() {
+        // ターン中も同じ2段ずらしで追従する (選択中の泡・セル・印すべて)
+        val cells = FlickGuide.turn(naTree(), 94f, 74f, 100f, 80f, 6f)
+        val plain = FlickGuide.place(cells, 300f, 380f, 1000f, 1000f, 4f)
+        val lifted = FlickGuide.place(
+            cells, 300f, 380f, 1000f, 1000f, 4f,
+            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
+        )
+        assertEquals(plain.size, lifted.size)
+        for ((a, b) in plain.zip(lifted)) {
+            assertEquals(a.label, b.label)
+            assertEquals(a.cx, b.cx, 0.01f)
+            assertEquals(a.cy - 160f, b.cy, 0.01f)
+            assertEquals(a.selected, b.selected)
+        }
+    }
+
+    @Test
     fun aboveOffsetStillClampedAtTop() {
-        // 最上段で上へずらしても、上セルが切れない位置までクランプで戻る
-        val placed = FlickGuide.place(cross(), 300f, 50f, 500f, 400f, 4f, offsetY = -80f)
+        // 最上段で2段上へずらしても、上セルが切れない位置までクランプで戻る
+        val placed = FlickGuide.place(
+            cross(), 300f, 50f, 500f, 400f, 4f,
+            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
+        )
         assertTrue(placed.all { it.cy - it.h / 2 >= 4f - 0.01f })
         assertTrue(placed.all { it.cy + it.h / 2 <= 400f - 4f + 0.01f })
         // クランプ後は通常配置 (ずらさない場合) と同じ位置になる

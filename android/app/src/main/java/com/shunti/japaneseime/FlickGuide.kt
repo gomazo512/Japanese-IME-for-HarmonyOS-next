@@ -11,6 +11,13 @@ package com.shunti.japaneseime
  */
 object FlickGuide {
 
+    /** 「キーの上に出す」時のずらし量 (段数)。中央セルが押したキーの2段上に来て、十字全体が指より上になる */
+    const val ABOVE_OFFSET_ROWS = 2f
+
+    /** 上部表示オンなら [rowPitch] の2段分上へ、オフならずらさない */
+    fun aboveOffsetY(rowPitch: Float, enabled: Boolean): Float =
+        if (enabled) -ABOVE_OFFSET_ROWS * rowPitch else 0f
+
     enum class Kind {
         /** キー大の泡 (中央と上下左右) */
         BUBBLE,

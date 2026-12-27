@@ -67,6 +67,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("flickHints", true)
         set(v) = p.edit().putBoolean("flickHints", v).apply()
 
+    /** フリックガイド: 押しているキーに十字ガイドを出す (既定オン)。ターン中は現在の選択と曲げる先に追従 */
+    var flickGuide: Boolean
+        get() = p.getBoolean("flickGuide", true)
+        set(v) = p.edit().putBoolean("flickGuide", v).apply()
+
     /** GODAN の左右を逆にする (機能キーを左に) */
     var godanMirror: Boolean
         get() = p.getBoolean("godanMirror", false)

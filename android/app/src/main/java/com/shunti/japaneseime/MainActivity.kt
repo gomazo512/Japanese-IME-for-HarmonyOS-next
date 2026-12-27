@@ -258,6 +258,8 @@ class MainActivity : Activity() {
         col.addView(switch("分割キーボード (広い画面で左右に分ける)", settings.splitKeyboard) { settings.splitKeyboard = it }, lp(top = 8))
         col.addView(text("画面幅が600dpを超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。", 12f, secondary = true))
         col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
+        col.addView(switch("フリックガイドを出す", settings.flickGuide) { settings.flickGuide = it }, lp(top = 8))
+        col.addView(text("フリックのキーを押している間、上下左右の字を十字ガイドで大きく出し、今選んでいる字を色で示します。ターンフリック中は現在の選択と、曲げる先の印に追従します。", 12f, secondary = true))
         col.addView(slider("候補バーの行数", "行", SmallSettings.CAND_ROWS_MIN, SmallSettings.CAND_ROWS_MAX, 1, settings.candidateRows) {
             settings.candidateRows = it
         }, lp(top = 8))

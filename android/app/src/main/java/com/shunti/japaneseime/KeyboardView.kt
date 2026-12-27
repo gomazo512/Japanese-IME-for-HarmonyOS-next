@@ -34,6 +34,7 @@ class KeyboardView(
     var longMs = SmallSettings.LONG_DEFAULT.toLong()  // 長押し判定 (設定)。KkcIme が決める
     var rowH = 56 * dp
     var hints = true   // フリックの上下左右の小さい字を出すか (設定)
+    var guide = true   // フリックガイド (十字ガイド) を出すか (設定)。KkcIme が決める
     var split = false  // 分割表示 (8列+中央ギャップ)。KkcIme が画面幅と設定から決める
         set(v) { if (field != v) { field = v; invalidate() } }
     var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
@@ -61,6 +62,7 @@ class KeyboardView(
     private var startY = 0f
     private var flickDir = 0   // 0 タップ, 1 左, 2 上, 3 右, 4 下
     private var turn: TurnEngine? = null          // ターンフリック判定中 (かなキーだけ)
+    private var turnRoot: TurnNode? = null        // ターン中の根 (ガイドが十字か追従表示かの判別)
     private var trim: List<TrimTracker> = emptyList()  // トリム判定中 (分割時は左右ブロック分)
     private val turnRoots = HashMap<String, TurnNode?>()
     private var lastAlpha = ""  // 英字: 最後に打った小文字 (a/A キーで大文字にする)
@@ -176,7 +178,8 @@ class KeyboardView(
             p.color = theme.getValue("textPrimary")
             canvas.drawText(center, cx, cy - (p.descent() + p.ascent()) / 2, p)
             // ターン中: 子の角マーク (゛゜小・う・数字) を角／辺に出す。ヒント設定がオフでも出す
-            if (active && turn != null) {
+            // (フリックガイドがオンのときはガイド側のバッジで出すのでキー上には出さない)
+            if (active && turn != null && !guide) {
                 for ((_, child) in turn!!.node.children) {
                     val at = child.guideAt ?: continue
                     if (child.style == GuideStyle.BUBBLE) continue
@@ -188,7 +191,7 @@ class KeyboardView(
                 continue
             }
             // 上下左右の小さいヒント
-            if (isToggleSlot(r, c) || key.special == "case" || (!hints && !active)) continue
+            if (isToggleSlot(r, c) || key.special == "case" || (!hints && !active) || (active && guide)) continue
             val dx = rect.width() * 0.34f
             val dy = rect.height() * 0.32f
             for (d in 1..4) {
@@ -204,6 +207,87 @@ class KeyboardView(
                 canvas.drawText(if (key.special == "punct") punct(s) else s, x, y - (hint.descent() + hint.ascent()) / 2, hint)
             }
         }
+        if (guide) drawFlickGuide(canvas, w, k)
+    }
+
+    /**
+     * フリックガイド: 押しているキーの十字ガイド (中央＋上下左右、選択をハイライト)。
+     * ターン中は根では十字、曲げた先では現在の選択を中央に大きく、曲げる先 (゛゜小・う・数字など) を
+     * 角／辺の小さいセルで出す。画面端・分割・片手でも切れないよう全体をビュー内へ寄せる。
+     */
+    private fun drawFlickGuide(canvas: Canvas, colW: Float, k: Float) {
+        val r = activeRow
+        val c = activeCol
+        if (r !in 0..3 || c < 0 || isSide(c) || isToggleSlot(r, c)) return
+        val key = keyFor(r, c) ?: return
+        if (key.special == "case") return
+        val left = width * SplitGeometry.flickColumnLeft(c, split, gapPercent)
+        val cx = left + colW / 2
+        val cy = 4 * dp + r * rowH + rowH / 2
+        val cellW = colW - 6 * dp
+        val cellH = rowH - 6 * dp
+        val t = turn
+        val cells = when {
+            t != null && t.node !== turnRoot -> {
+                // 曲げた先: 現在の選択が中央、子は角／辺のバッジ
+                val list = mutableListOf(FlickGuide.Cell(t.node.label, 0f, 0f, selected = true))
+                for ((_, child) in t.node.children) {
+                    val at = child.guideAt ?: continue
+                    list.add(FlickGuide.Cell(child.mark, at.dx * 0.72f, at.dy * 0.72f, selected = false, small = true))
+                }
+                list
+            }
+            t != null -> {
+                // ターンの根: 通常フリック先の十字 (子の字はノードのラベル)
+                val labels = HashMap<Int, String?>()
+                labels[0] = t.node.label
+                for ((dir, child) in t.node.children) {
+                    val d = when (dir) {
+                        Dir8.W -> 1
+                        Dir8.N -> 2
+                        Dir8.E -> 3
+                        Dir8.S -> 4
+                        else -> continue
+                    }
+                    labels[d] = child.label
+                }
+                FlickGuide.cross(labels, flickDir)
+            }
+            else -> FlickGuide.cross(
+                mapOf(
+                    0 to keyText(key, 0),
+                    1 to key.left?.let { keyText(key, 1) },
+                    2 to key.up?.let { keyText(key, 2) },
+                    3 to key.right?.let { keyText(key, 3) },
+                    4 to key.down?.let { keyText(key, 4) },
+                ),
+                flickDir,
+            )
+        }
+        if (cells.size <= 1 && t == null) return   // フリック先が無いキーでは出さない
+        val placed = FlickGuide.place(cells, cx, cy, cellW, cellH, width.toFloat(), height.toFloat(), 2 * dp)
+        // 影 (ガイドが下のキーと混ざらないように)
+        keyPaint.color = theme.getValue("panelBg")
+        for (cell in placed) {
+            rect.set(cell.cx - cell.w / 2, cell.cy - cell.h / 2 + 2 * dp, cell.cx + cell.w / 2, cell.cy + cell.h / 2 + 2 * dp)
+            canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
+        }
+        for (cell in placed) {
+            rect.set(cell.cx - cell.w / 2, cell.cy - cell.h / 2, cell.cx + cell.w / 2, cell.cy + cell.h / 2)
+            keyPaint.color = theme.getValue(if (cell.selected) "accent" else "keyBg")
+            canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
+            val p = when {
+                cell.small -> small
+                cell.label.length > 1 -> small
+                else -> big
+            }
+            p.textSize = (if (cell.small) 15f else if (cell.label.length > 1) 13f else 22f) * dp * k
+            p.color = theme.getValue(if (cell.selected) "onAccent" else "textPrimary")
+            canvas.drawText(cell.label, cell.cx, cell.cy - (p.descent() + p.ascent()) / 2, p)
+        }
+        // 字の大きさをキー描画用に戻す (次の onDraw で当て直すが、念のため)
+        big.textSize = 22 * dp * k
+        small.textSize = 13 * dp * k
     }
 
     // ---------------------------------------------------------------- 操作
@@ -255,6 +339,7 @@ class KeyboardView(
                 stopRepeat()
                 cancelLong()
                 turn = null
+                turnRoot = null
                 trim = emptyList()
                 activeRow = -1
                 activeCol = -1
@@ -286,6 +371,7 @@ class KeyboardView(
             }
         }
         turn = null
+        turnRoot = null
         trim = emptyList()
         activeRow = -1
         activeCol = -1
@@ -308,8 +394,10 @@ class KeyboardView(
 
     private fun startTurnOrTrim(r: Int, displayCol: Int, x: Float, y: Float, time: Long) {
         turn = null
+        turnRoot = null
         trim = emptyList()
         turnRootFor(r, displayCol)?.let { root ->
+            turnRoot = root
             turn = TurnEngine(root, TurnEngine.Thresholds(
                 flick = threshold,
                 turn = TurnEngine.turnThresholdDp(thresholdDp.toFloat()) * dp,

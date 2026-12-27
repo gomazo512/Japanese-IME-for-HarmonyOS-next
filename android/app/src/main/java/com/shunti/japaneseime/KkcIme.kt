@@ -191,7 +191,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun floatWidthPercent() = previewFloatWidth ?: settings.floatWidthPercentFor(screenClass())
 
     private fun sig() = listOf(
-        settings.isDark(this), screenClass(), heightPercent(), settings.flickHints, gapPercent(), settings.bottomExtraDp,
+        settings.isDark(this), screenClass(), heightPercent(), settings.flickHints, settings.flickGuide, gapPercent(), settings.bottomExtraDp,
         settings.oneHanded, settings.floating, settings.splitKeyboard, resources.configuration.orientation, resources.configuration.screenWidthDp,
         oneHandWidthPercent(), floatWidthPercent(),
         settings.flickThresholdDp, settings.longPressMs, settings.candidateRows, settings.candidateTextSp, settings.candidateRowDp,
@@ -294,6 +294,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val kb = KeyboardView(this, input, tables, ::tick, ::special).also {
             it.theme = theme
             it.hints = settings.flickHints
+            it.guide = settings.flickGuide
             it.rowH = rowH
             it.thresholdDp = settings.flickThresholdDp
             it.longMs = settings.longPressMs.toLong()

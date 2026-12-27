@@ -94,6 +94,20 @@ class FlickGuideTest {
     }
 
     @Test
+    fun aboveOffsetPopupReachesExactlyTwoRowsUp() {
+        // ポップアップ表示では配置の範囲は画面全体。キーボード上部 (画面座標 y=1700) のキーでも
+        // 中央がちょうど2段上 (y=1540) になり、候補帯・アプリ側へはみ出して表示される
+        val placed = FlickGuide.place(
+            cross(), 300f, 1700f, 1080f, 2400f, 4f,
+            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
+        )
+        val byLabel = placed.associateBy { it.label }
+        assertEquals(1540f, byLabel.getValue("あ").cy, 0.01f)
+        assertEquals(1460f, byLabel.getValue("う").cy, 0.01f)
+        assertEquals(1620f, byLabel.getValue("お").cy, 0.01f)
+    }
+
+    @Test
     fun aboveOffsetStillClampedAtTop() {
         // 最上段で2段上へずらしても、上セルが切れない位置までクランプで戻る
         val placed = FlickGuide.place(

@@ -75,6 +75,22 @@ class TurnFlickTest {
     @Test fun youonAndLongVowel() {
         // き の右セル = ゃ、下セル = ょ、上セル = ゅ、その先で「う」
         assertEquals("きゃ", Stroke("かきくけこ").to(-32f, 0f).to(0f, 0f).to(32f, 0f).up())
+        // 中央へ戻らずに曲げれば拗音に届く (に から斜め上)
+        assertEquals("にゅ", Stroke("なにぬねの").to(-32f, 0f).to(-16f, -40f).up())
+        assertEquals("にょ", Stroke("なにぬねの").to(-32f, 0f).to(-16f, 40f).up())
+    }
+
+    @Test fun returnToCenterThenPerpendicularReaims() {
+        // な→に→な→ぬ: 中央へ戻ってから上へ出たら拗音セルではなく通常フリック先の ぬ
+        assertEquals("ぬ", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(0f, -32f).up())
+        assertEquals("の", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(0f, 32f).up())
+        assertEquals("く", Stroke("かきくけこ").to(-32f, 0f).to(0f, 0f).to(0f, -32f).up())
+        assertEquals("こ", Stroke("かきくけこ").to(-32f, 0f).to(0f, 0f).to(0f, 32f).up())
+        // 反対向きへ抜ける ゃ は従来どおり (中央を通って右へ)
+        assertEquals("にゃ", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(32f, 0f).up())
+        // 中央で離せばタップ、第一方向へ戻ればその字
+        assertEquals("な", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).up())
+        assertEquals("に", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(-32f, 0f).up())
     }
 
     @Test fun turnNumber() {

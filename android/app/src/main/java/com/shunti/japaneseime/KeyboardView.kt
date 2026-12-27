@@ -3,12 +3,16 @@ package com.shunti.japaneseime
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.PopupWindow
 import kotlin.math.abs
 
 /**
@@ -66,6 +70,8 @@ class KeyboardView(
     private var turn: TurnEngine? = null          // ターンフリック判定中 (かなキーだけ)
     private var turnRoot: TurnNode? = null        // ターン中の根 (ガイドが十字か追従表示かの判別)
     private var trim: List<TrimTracker> = emptyList()  // トリム判定中 (分割時は左右ブロック分)
+    private var guidePopup: PopupWindow? = null       // ガイドのポップアップ (候補帯より上へはみ出せる)
+    private var guideOverlay: GuideOverlayView? = null
     private val turnRoots = HashMap<String, TurnNode?>()
     private var lastAlpha = ""  // 英字: 最後に打った小文字 (a/A キーで大文字にする)
 
@@ -217,32 +223,37 @@ class KeyboardView(
      * フリックガイド (Mozkey 仕様): 押したキーを中心にキー同寸の十字セルを出し、選択セルは
      * アクセント色で塗りつぶし、他は通常キー色＋枠線。ターン中も十字は残り、選択中の泡が
      * 現在の選択を表示し、曲げる先は小さいセルと角の丸い印で出す。トリム中は指の下の
-     * 文字キーに「っ」の泡を出す。画面端・分割・片手でも切れないよう全体をビュー内へ寄せる。
+     * 文字キーに「っ」の泡を出す。
+     *
+     * 表示はポップアップ (ATOK 式) で、候補帯・キーボードの上へはみ出せる。
+     * 「キーの上に出す」がオンなら中央セルが対象キーのちょうど2段上になる
+     * (キーボード内に収めるためのクランプはしない。画面端でだけ寄せる)。
+     * ポップアップが出せないときは従来どおりビュー内に描く。
      */
-    private fun drawFlickGuide(canvas: Canvas, colW: Float, k: Float) {
+    private class GuideSpec(val cells: List<FlickGuide.Cell>, val cx: Float, val cy: Float, val cellH: Float)
+
+    /** いま出すガイドのセルと中心 (ビュー内座標)。出さないときは null */
+    private fun guideSpec(colW: Float): GuideSpec? {
         val cellW = colW - 6 * dp
         val cellH = rowH - 6 * dp
         // トリム: 成立中は指の下の文字キーに「っ」の選択泡 (Mozkey と同じ)
         val armedTrim = trim.firstOrNull { it.armed }
         if (armedTrim != null) {
             val c = if (width > 0) SplitGeometry.flickColumnAt(armedTrim.x / width, split, gapPercent) else null
-            if (c == null || isSide(c)) return
+            if (c == null || isSide(c)) return null
             val r = ((armedTrim.y - 4 * dp) / rowH).toInt().coerceIn(0, 3)
             val cx = width * SplitGeometry.flickColumnLeft(c, split, gapPercent) + colW / 2
             val cy = 4 * dp + r * rowH + rowH / 2
-            val placed = FlickGuide.place(
+            return GuideSpec(
                 listOf(FlickGuide.Cell(TurnTables.TRIM_OUTPUT, 0f, 0f, cellW, cellH, selected = true)),
-                cx, cy, width.toFloat(), height.toFloat(), 2 * dp,
-                offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
+                cx, cy, cellH,
             )
-            drawGuideCells(canvas, placed, cellH)
-            return
         }
         val r = activeRow
         val c = activeCol
-        if (r !in 0..3 || c < 0 || isSide(c) || isToggleSlot(r, c)) return
-        val key = keyFor(r, c) ?: return
-        if (key.special == "case") return
+        if (r !in 0..3 || c < 0 || isSide(c) || isToggleSlot(r, c)) return null
+        val key = keyFor(r, c) ?: return null
+        if (key.special == "case") return null
         val left = width * SplitGeometry.flickColumnLeft(c, split, gapPercent)
         val cx = left + colW / 2
         val cy = 4 * dp + r * rowH + rowH / 2
@@ -261,52 +272,101 @@ class KeyboardView(
                 flickDir, cellW, cellH, colW, rowH,
             )
         }
-        if (cells.size <= 1 && t == null) return   // フリック先が無いキーでは出さない
-        // 上へずらす設定なら全体を2段分上げ、中央セルが押したキーの2段上に来るようにする
-        // (下セルも押したキーの1段上で、十字全体が指より上。フリック・ターンの追従も同じずらし。
-        //  上2段のキーなど入り切らない所は画面端クランプで切れない位置まで戻る)
+        if (cells.size <= 1 && t == null) return null   // フリック先が無いキーでは出さない
+        return GuideSpec(cells, cx, cy, cellH)
+    }
+
+    /** ポップアップが出ていないときの従来描画 (ビュー内クランプ) */
+    private fun drawFlickGuide(canvas: Canvas, colW: Float, k: Float) {
+        if (guidePopup?.isShowing == true) return
+        val spec = guideSpec(colW) ?: return
         val placed = FlickGuide.place(
-            cells, cx, cy, width.toFloat(), height.toFloat(), 2 * dp,
+            spec.cells, spec.cx, spec.cy, width.toFloat(), height.toFloat(), 2 * dp,
             offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
         )
-        drawGuideCells(canvas, placed, cellH)
+        drawGuideCells(canvas, placed, spec.cellH, theme, dp, big, small, keyPaint, outline, rect)
         // 字の大きさをキー描画用に戻す (次の onDraw で当て直すが、念のため)
         big.textSize = 22 * dp * k
         small.textSize = 13 * dp * k
     }
 
-    /** ガイドのセル描画: 選択はアクセント塗りつぶし、他は通常キー色＋枠線。印は丸。 */
-    private fun drawGuideCells(canvas: Canvas, placed: List<FlickGuide.Placed>, cellH: Float) {
-        outline.strokeWidth = 1 * dp
-        for (cell in placed) {
-            rect.set(cell.cx - cell.w / 2, cell.cy - cell.h / 2, cell.cx + cell.w / 2, cell.cy + cell.h / 2)
-            keyPaint.color = theme.getValue(if (cell.selected) "accent" else "keyBg")
-            if (cell.kind == FlickGuide.Kind.MARK) {
-                canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, keyPaint)
-                outline.color = theme.getValue(if (cell.selected) "onAccent" else "textSecondary")
-                canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, outline)
+    /**
+     * ガイドのポップアップをいまの状態に合わせる (押す・動かす・離すのたびに呼ぶ)。
+     * 中心は対象キーの中心＋上部表示のずらし (2段分) で、配置のクランプは画面全体に対してだけ行うため、
+     * 上の段のキーでも中央がちょうど2段上になり、候補帯・アプリ側へはみ出して表示される。
+     */
+    private fun updateGuidePopup() {
+        if (!guide || width == 0) {
+            dismissGuidePopup()
+            return
+        }
+        val spec = guideSpec(colW())
+        if (spec == null || windowToken == null) {
+            dismissGuidePopup()
+            return
+        }
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val dm = resources.displayMetrics
+        val placed = FlickGuide.place(
+            spec.cells,
+            loc[0] + spec.cx,
+            loc[1] + spec.cy,
+            dm.widthPixels.toFloat(), dm.heightPixels.toFloat(), 2 * dp,
+            offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
+        )
+        if (placed.isEmpty()) {
+            dismissGuidePopup()
+            return
+        }
+        val minX = placed.minOf { it.cx - it.w / 2 }
+        val minY = placed.minOf { it.cy - it.h / 2 }
+        val maxX = placed.maxOf { it.cx + it.w / 2 }
+        val maxY = placed.maxOf { it.cy + it.h / 2 }
+        val w = (maxX - minX).toInt().coerceAtLeast(1)
+        val h = (maxY - minY).toInt().coerceAtLeast(1)
+        val overlay = guideOverlay ?: GuideOverlayView(context).also { guideOverlay = it }
+        overlay.setData(
+            theme, dp, spec.cellH,
+            placed.map {
+                FlickGuide.Placed(it.label, it.cx - minX, it.cy - minY, it.w, it.h, it.selected, it.kind)
+            },
+        )
+        try {
+            val popup = guidePopup
+            if (popup != null && popup.isShowing) {
+                popup.update(minX.toInt(), minY.toInt(), w, h)
             } else {
-                canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
-                if (!cell.selected) {
-                    outline.color = theme.getValue("textSecondary")
-                    canvas.drawRoundRect(rect, 8 * dp, 8 * dp, outline)
+                guidePopup = PopupWindow(overlay, w, h, false).apply {
+                    isTouchable = false
+                    isFocusable = false
+                    isOutsideTouchable = false
+                    isClippingEnabled = false   // 画面端・キーボードの外へはみ出してよい
+                    setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                    elevation = 8 * dp
+                    showAtLocation(this@KeyboardView, Gravity.NO_GRAVITY, minX.toInt(), minY.toInt())
                 }
             }
-            // 字の大きさは Mozkey と同じくキー高さの 0.42 倍を上限に、セル高さの 0.62 倍まで。
-            // 印は直径の 0.625 倍。長い字 (にゅ等) はセル幅に収まるまで縮める
-            val p = if (cell.label.length > 1 && cell.kind != FlickGuide.Kind.BUBBLE) small else big
-            var size = if (cell.kind == FlickGuide.Kind.MARK) cell.w * 0.625f
-                else minOf(cellH * 0.42f, cell.h * 0.62f)
-            p.textSize = size
-            val maxWidth = cell.w - 6 * dp
-            val measured = p.measureText(cell.label)
-            if (measured > maxWidth && measured > 0f) {
-                size *= maxWidth / measured
-                p.textSize = size
-            }
-            p.color = theme.getValue(if (cell.selected) "onAccent" else "textPrimary")
-            canvas.drawText(cell.label, cell.cx, cell.cy - (p.descent() + p.ascent()) / 2, p)
+        } catch (e: RuntimeException) {
+            // 窓が出せない環境ではビュー内描画へ落とす
+            dismissGuidePopup()
+            invalidate()
         }
+    }
+
+    private fun dismissGuidePopup() {
+        guidePopup?.let { if (it.isShowing) it.dismiss() }
+        guidePopup = null
+    }
+
+    override fun onDetachedFromWindow() {
+        dismissGuidePopup()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) dismissGuidePopup()
     }
 
     // ---------------------------------------------------------------- 操作
@@ -366,6 +426,7 @@ class KeyboardView(
                 invalidate()
             }
         }
+        updateGuidePopup()
         return true
     }
 
@@ -600,3 +661,74 @@ class KeyboardView(
  */
 internal fun fitScale(keyW: Float, keyH: Float, refW: Float, refH: Float): Float =
     minOf(1f, keyW / refW, keyH / refH).coerceAtLeast(0.55f)
+
+/** ガイドのセル描画: 選択はアクセント塗りつぶし、他は通常キー色＋枠線。印は丸。 */
+private fun drawGuideCells(
+    canvas: Canvas,
+    placed: List<FlickGuide.Placed>,
+    cellH: Float,
+    theme: Map<String, Int>,
+    dp: Float,
+    big: Paint,
+    small: Paint,
+    keyPaint: Paint,
+    outline: Paint,
+    rect: RectF,
+) {
+    outline.strokeWidth = 1 * dp
+    for (cell in placed) {
+        rect.set(cell.cx - cell.w / 2, cell.cy - cell.h / 2, cell.cx + cell.w / 2, cell.cy + cell.h / 2)
+        keyPaint.color = theme.getValue(if (cell.selected) "accent" else "keyBg")
+        if (cell.kind == FlickGuide.Kind.MARK) {
+            canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, keyPaint)
+            outline.color = theme.getValue(if (cell.selected) "onAccent" else "textSecondary")
+            canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, outline)
+        } else {
+            canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
+            if (!cell.selected) {
+                outline.color = theme.getValue("textSecondary")
+                canvas.drawRoundRect(rect, 8 * dp, 8 * dp, outline)
+            }
+        }
+        // 字の大きさは Mozkey と同じくキー高さの 0.42 倍を上限に、セル高さの 0.62 倍まで。
+        // 印は直径の 0.625 倍。長い字 (にゅ等) はセル幅に収まるまで縮める
+        val p = if (cell.label.length > 1 && cell.kind != FlickGuide.Kind.BUBBLE) small else big
+        var size = if (cell.kind == FlickGuide.Kind.MARK) cell.w * 0.625f
+            else minOf(cellH * 0.42f, cell.h * 0.62f)
+        p.textSize = size
+        val maxWidth = cell.w - 6 * dp
+        val measured = p.measureText(cell.label)
+        if (measured > maxWidth && measured > 0f) {
+            size *= maxWidth / measured
+            p.textSize = size
+        }
+        p.color = theme.getValue(if (cell.selected) "onAccent" else "textPrimary")
+        canvas.drawText(cell.label, cell.cx, cell.cy - (p.descent() + p.ascent()) / 2, p)
+    }
+}
+
+/** フリックガイドのポップアップの中身。配置済みセルをそのまま描く (触れない表示専用) */
+private class GuideOverlayView(context: Context) : View(context) {
+    private var theme: Map<String, Int> = emptyMap()
+    private var dp = resources.displayMetrics.density
+    private var cellH = 0f
+    private var placed: List<FlickGuide.Placed> = emptyList()
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val rect = RectF()
+
+    fun setData(theme: Map<String, Int>, dp: Float, cellH: Float, placed: List<FlickGuide.Placed>) {
+        this.theme = theme
+        this.dp = dp
+        this.cellH = cellH
+        this.placed = placed
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (theme.isEmpty() || placed.isEmpty()) return
+        drawGuideCells(canvas, placed, cellH, theme, dp, big, small, keyPaint, outline, rect)
+    }
+}

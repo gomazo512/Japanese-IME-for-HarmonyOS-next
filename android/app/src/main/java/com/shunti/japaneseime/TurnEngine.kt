@@ -529,6 +529,14 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         }
         val cell = placeAt(saved.last().node, firstDir, dx, dy)
         if (cell != null) {
+            // 中央 (タップ) へ戻ってから第一方向と直交する向きへ出たときは、拗音セルではなく
+            // その向きの通常フリック先へ再照準する (な→に→な→ぬ で にゅ にならない。
+            // ガイドの泡もその向きは ぬ を指している)。拗音は中央へ戻らずに曲げれば従来どおり届く。
+            // 反対向きへ抜ける ゃ (き→か→け の経路で きゃ) と、場所で選ぶ印 (う・数字) は従来どおり
+            val child = saved.last().node.children[cell]
+            if (child?.style == GuideStyle.CELL && angleDiff(q.angle, firstDir.angle) == 90f &&
+                root.children.containsKey(q)
+            ) return false
             record(time) // rolled back, this is the tap again
             stack.clear()
             stack.addAll(saved)

@@ -120,6 +120,46 @@ class SplitGeometryTest {
         }
     }
 
+    @Test fun leftNumberFiveColumnsAndGapTo30() {
+        // 左数字は左右5列 (表示列0..9)。中央ギャップは現行設定 (10〜35%) のまま狭めず、
+        // キー幅を狭めて収める。中央幅は30%まで調整できる
+        assertEquals(10, SplitGeometry.leftNumberGapPercent(10))
+        assertEquals(20, SplitGeometry.leftNumberGapPercent(20))
+        assertEquals(30, SplitGeometry.leftNumberGapPercent(30))
+        assertEquals(35, SplitGeometry.leftNumberGapPercent(35))
+        assertEquals(10, SplitGeometry.leftNumberGapPercent(0))
+        assertEquals(35, SplitGeometry.leftNumberGapPercent(99))
+        for (gap in listOf(10, 20, 30, 35)) {
+            val g = SplitGeometry.leftNumberGapPercent(gap) / 100f
+            val block = (1f - g) / 2f
+            // 10列ともギャップを跨がず、左右ブロックは各5列で全幅に収まる
+            for (c in 0..9) {
+                val left = SplitGeometry.flickColumnLeft(c, true, gap, leftNumber = true)
+                val right = left + SplitGeometry.flickColumnWidth(true, gap, leftNumber = true)
+                assertTrue("gap$gap col$c", right <= block + 1e-6f || left >= block + g - 1e-6f)
+            }
+            assertEquals(0.0, SplitGeometry.flickColumnLeft(0, true, gap, leftNumber = true).toDouble(), 1e-6)
+            assertEquals(1.0, (SplitGeometry.flickColumnLeft(9, true, gap, leftNumber = true) +
+                SplitGeometry.flickColumnWidth(true, gap, leftNumber = true)).toDouble(), 1e-6)
+            // 当たり判定: 左ブロック末尾=括弧列4、ギャップはデッドゾーン、右ブロック先頭=内側機能列5
+            assertEquals(4, SplitGeometry.flickColumnAt(block - 0.001f, true, gap, leftNumber = true))
+            assertNull(SplitGeometry.flickColumnAt(block + 0.001f, true, gap, leftNumber = true))
+            assertNull(SplitGeometry.flickColumnAt(0.5f, true, gap, leftNumber = true))
+            assertEquals(5, SplitGeometry.flickColumnAt(block + g + 0.001f, true, gap, leftNumber = true))
+            assertEquals(9, SplitGeometry.flickColumnAt(0.999f, true, gap, leftNumber = true))
+            // 中央ギャップは通常分割と同じで、キー幅だけが狭い (10列 < 8列)
+            assertEquals(gap, SplitGeometry.leftNumberGapPercent(gap))
+            assertTrue(SplitGeometry.flickColumnWidth(true, gap, leftNumber = true) <
+                SplitGeometry.flickColumnWidth(true, gap))
+        }
+        // 論理列: 左=0機能・1..3数字・4括弧、右=5内側機能・6..8かな(論理1..3)・9右機能
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 1, 2, 3, 4),
+            (0..9).map { SplitGeometry.flickLogicalCol(it, true, leftNumber = true) })
+        // 通常分割・非分割は従来どおり
+        assertEquals(listOf(0, 1, 2, 3, 1, 2, 3, 4), (0..7).map { SplitGeometry.flickLogicalCol(it, true) })
+        assertEquals(0.1, SplitGeometry.flickColumnWidth(true, 20).toDouble(), 1e-6)
+    }
+
     @Test fun qwertySplitRowsWeightsAndCoverage() {
         for (kana in listOf(true, false)) {
             val rows = SplitGeometry.qwertySplitRows(kana, "あA", "空白", "確定", "⇧")

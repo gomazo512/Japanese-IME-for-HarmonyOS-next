@@ -71,40 +71,64 @@ object SplitGeometry {
         return EffectiveWidth(100, 50, false)
     }
 
-    // ---------------------------------------------------------------- フリック (5列 → 8列+ギャップ)
+    // ---------------------------------------------------------------- フリック (5列 → 8列+ギャップ、左数字は10列+ギャップ)
     // 分割時は左ブロック4列 + ギャップ + 右ブロック4列。表示列0..7のうち中央3列 (1..3と4..6) が重複。
-    // ギャップ割合 g (全幅比) に対して列幅は (1-g)/8、左右ブロックは各 (1-g)/2
+    // 左数字時は左右とも5列 (左=左機能+数字3+括弧、右=機能+かな3+右機能)。中央ギャップは現行のまま、キー幅を狭めて収める。
+    // ギャップ割合 g (全幅比) に対して列幅は (1-g)/列数、左右ブロックは各 (1-g)/2
     private fun gapFraction(gapPercent: Int): Float = gapPercent.coerceIn(Settings.GAP_MIN, Settings.GAP_MAX) / 100f
 
+    /**
+     * 左数字時の実効中央幅 (%)。中央ギャップは現行設定 (10〜35%、既定20%) のままで狭めず、
+     * 左右5列化の分はキー幅を狭めて収める。中央幅は30%まで (上限35%の範囲内) 調整できる。
+     */
+    fun leftNumberGapPercent(gapPercent: Int): Int =
+        gapPercent.coerceIn(Settings.GAP_MIN, Settings.GAP_MAX)
+
+    private fun flickGapFraction(gapPercent: Int, leftNumber: Boolean): Float =
+        if (leftNumber) leftNumberGapPercent(gapPercent) / 100f else gapFraction(gapPercent)
+
+    private fun flickColsPerBlock(leftNumber: Boolean): Int = if (leftNumber) 5 else 4
+
     /** 表示列の左端 (全幅に対する割合) */
-    fun flickColumnLeft(col: Int, split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float {
+    fun flickColumnLeft(col: Int, split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT, leftNumber: Boolean = false): Float {
         if (!split) return col / 5f
-        val g = gapFraction(gapPercent)
-        val colW = (1f - g) / 8f
-        return if (col <= 3) col * colW else (1f - g) / 2f + g + (col - 4) * colW
+        val perBlock = flickColsPerBlock(leftNumber)
+        val g = flickGapFraction(gapPercent, leftNumber)
+        val colW = (1f - g) / (perBlock * 2)
+        return if (col < perBlock) col * colW else (1f - g) / 2f + g + (col - perBlock) * colW
     }
 
     /** 表示列の幅 (全幅に対する割合) */
-    fun flickColumnWidth(split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Float =
-        if (!split) 1f / 5f else (1f - gapFraction(gapPercent)) / 8f
+    fun flickColumnWidth(split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT, leftNumber: Boolean = false): Float =
+        if (!split) 1f / 5f else (1f - flickGapFraction(gapPercent, leftNumber)) / (flickColsPerBlock(leftNumber) * 2)
 
     /** x (全幅に対する割合) から表示列。ギャップ内・範囲外は null (隣キーを発火させない) */
-    fun flickColumnAt(xFraction: Float, split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT): Int? {
+    fun flickColumnAt(xFraction: Float, split: Boolean, gapPercent: Int = GAP_DEFAULT_PERCENT, leftNumber: Boolean = false): Int? {
         if (xFraction < 0f || xFraction >= 1f) return null
         if (!split) return (xFraction * 5).toInt().coerceIn(0, 4)
-        val g = gapFraction(gapPercent)
+        val perBlock = flickColsPerBlock(leftNumber)
+        val g = flickGapFraction(gapPercent, leftNumber)
         val block = (1f - g) / 2f
-        val colW = (1f - g) / 8f
+        val colW = (1f - g) / (perBlock * 2)
         return when {
-            xFraction < block -> (xFraction / colW).toInt().coerceIn(0, 3)
+            xFraction < block -> (xFraction / colW).toInt().coerceIn(0, perBlock - 1)
             xFraction < block + g -> null   // ギャップ (デッドゾーン)
-            else -> 4 + ((xFraction - block - g) / colW).toInt().coerceIn(0, 3)
+            else -> perBlock + ((xFraction - block - g) / colW).toInt().coerceIn(0, perBlock - 1)
         }
     }
 
-    /** 表示列 → 論理列 (0=左機能、1..3=中央、4=右機能)。重複列は同じ論理列を指す */
-    fun flickLogicalCol(displayCol: Int, split: Boolean): Int = when {
+    /**
+     * 表示列 → 論理列 (0=左機能、1..3=中央、4=右機能)。重複列は同じ論理列を指す。
+     * 左数字時 (表示列0..9) は左ブロックが 0=左機能・1..3=数字・4=括弧、
+     * 右ブロックが 5=内側機能・6..8=かな (論理1..3)・9=右機能。
+     */
+    fun flickLogicalCol(displayCol: Int, split: Boolean, leftNumber: Boolean = false): Int = when {
         !split -> displayCol
+        leftNumber -> when {
+            displayCol in 0..5 -> displayCol
+            displayCol in 6..8 -> displayCol - 5
+            else -> 4
+        }
         displayCol == 0 -> 0
         displayCol == 7 -> 4
         displayCol in 1..3 -> displayCol

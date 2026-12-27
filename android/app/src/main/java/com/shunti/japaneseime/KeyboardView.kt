@@ -44,7 +44,7 @@ class KeyboardView(
         set(v) { if (field != v) { field = v; invalidate() } }
     var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
         set(v) { if (field != v) { field = v; invalidate() } }
-    var leftNumber = false  // 左数字表示 (左3列を数字表に差し替え)。KkcIme が決める
+    var leftNumber = false  // 左数字表示 (左右5列: 左=機能+数字3+括弧、右=機能+かな3+機能)。KkcIme が決める
         set(v) { if (field != v) { field = v; invalidate() } }
     var leftNumberToggle = false  // ↔入口の表示 (左数字OFFでも入口として出す)。KkcIme が決める
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -97,27 +97,50 @@ class KeyboardView(
         else -> tables.FLICK_GRID
     }
 
-    /** 表示列のキー。左数字中は左ブロック (表示列1..3) だけ数字表に差し替え、右ブロックはかなのまま */
+    /** 左数字の5列表示が効いているか (分割時のみ) */
+    private val leftNum get() = leftNumber && split
+
+    /**
+     * 表示列のキー。左数字中は左ブロック (表示列1..3=数字表、4=括弧列) と
+     * 右ブロックのかな (表示列6..8)。右ブロック左端 (表示列5) は機能列でキー表を持たない。
+     */
     private fun keyFor(r: Int, displayCol: Int): Tables.FlickKey? {
+        if (leftNum) return when (displayCol) {
+            in 1..3 -> tables.NUM_FLICK_GRID.getOrNull(r)?.getOrNull(displayCol - 1)
+            4 -> BRACKET_COLUMN.getOrNull(r)
+            in 6..8 -> tables.FLICK_GRID.getOrNull(r)?.getOrNull(displayCol - 6)
+            else -> null
+        }
         val logical = SplitGeometry.flickLogicalCol(displayCol, split)
-        val g = if (leftNumber && displayCol in 1..3) tables.NUM_FLICK_GRID else grid()
-        return g.getOrNull(r)?.getOrNull(logical - 1)
+        return grid().getOrNull(r)?.getOrNull(logical - 1)
     }
 
-    /** ↔キーの場所 (右ブロック下段左端 = ゛の重複スロット)。入力中は゛に戻る */
+    /** ↔キーの場所 (右ブロック下段左端。左数字時は内側機能列、通常分割時は゛の重複スロット)。入力中は゛に戻る */
     private fun isToggleSlot(r: Int, displayCol: Int): Boolean =
-        leftNumberToggle && split && r == 3 && displayCol == 4 && h.inputState == InputHandler.InputState.IDLE
+        leftNumberToggle && split && r == 3 && displayCol == (if (leftNum) 5 else 4) &&
+            h.inputState == InputHandler.InputState.IDLE
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (rowH * 4 + 8 * dp).toInt())
     }
 
-    private fun colW() = width * SplitGeometry.flickColumnWidth(split, gapPercent)
-    private fun colCount() = if (split) 8 else 5
+    private fun colW() = width * SplitGeometry.flickColumnWidth(split, gapPercent, leftNum)
+    private fun colCount() = when {
+        leftNum -> 10
+        split -> 8
+        else -> 5
+    }
     private fun isSide(c: Int) = c == 0 || c == colCount() - 1
+    /** 左数字時の右ブロック左端の機能列 (取消・◀・&・↔) */
+    private fun isInnerFunc(c: Int) = leftNum && c == 5
 
     // ---------------------------------------------------------------- 表示
-    private fun sideLabel(row: Int, col: Int): String = if (col == 0) when (row) {
+    private fun sideLabel(row: Int, col: Int): String = if (isInnerFunc(col)) when (row) {
+        0 -> "取消"
+        1 -> "◀"
+        2 -> "&"
+        else -> if (h.inputState == InputHandler.InputState.IDLE) "↔" else "゛"
+    } else if (col == 0) when (row) {
         0 -> "取消"
         1 -> "◀"
         2 -> "記号"
@@ -151,12 +174,12 @@ class KeyboardView(
         small.textSize = 13 * dp * k
         hint.textSize = 10 * dp * k
         for (r in 0 until 4) for (c in 0 until colCount()) {
-            val left = width * SplitGeometry.flickColumnLeft(c, split, gapPercent)
+            val left = width * SplitGeometry.flickColumnLeft(c, split, gapPercent, leftNum)
             rect.set(left + 3 * dp, 4 * dp + r * rowH + 3 * dp, left + w - 3 * dp, 4 * dp + (r + 1) * rowH - 3 * dp)
             val active = r == activeRow && c == activeCol
             val side = isSide(c)
-            val key = if (side) null else keyFor(r, c)
-            val special = side || isToggleSlot(r, c) || key?.special == "dakuten" || key?.special == "case"
+            val key = if (side || isInnerFunc(c)) null else keyFor(r, c)
+            val special = side || isInnerFunc(c) || isToggleSlot(r, c) || key?.special == "dakuten" || key?.special == "case"
             keyPaint.color = theme.getValue(
                 when {
                     active && !side -> "accentSoft"
@@ -239,10 +262,10 @@ class KeyboardView(
         // トリム: 成立中は指の下の文字キーに「っ」の選択泡 (Mozkey と同じ)
         val armedTrim = trim.firstOrNull { it.armed }
         if (armedTrim != null) {
-            val c = if (width > 0) SplitGeometry.flickColumnAt(armedTrim.x / width, split, gapPercent) else null
-            if (c == null || isSide(c)) return null
+            val c = if (width > 0) SplitGeometry.flickColumnAt(armedTrim.x / width, split, gapPercent, leftNum) else null
+            if (c == null || isSide(c) || isInnerFunc(c)) return null
             val r = ((armedTrim.y - 4 * dp) / rowH).toInt().coerceIn(0, 3)
-            val cx = width * SplitGeometry.flickColumnLeft(c, split, gapPercent) + colW / 2
+            val cx = width * SplitGeometry.flickColumnLeft(c, split, gapPercent, leftNum) + colW / 2
             val cy = 4 * dp + r * rowH + rowH / 2
             return GuideSpec(
                 listOf(FlickGuide.Cell(TurnTables.TRIM_OUTPUT, 0f, 0f, cellW, cellH, selected = true)),
@@ -251,10 +274,10 @@ class KeyboardView(
         }
         val r = activeRow
         val c = activeCol
-        if (r !in 0..3 || c < 0 || isSide(c) || isToggleSlot(r, c)) return null
+        if (r !in 0..3 || c < 0 || isSide(c) || isInnerFunc(c) || isToggleSlot(r, c)) return null
         val key = keyFor(r, c) ?: return null
         if (key.special == "case") return null
-        val left = width * SplitGeometry.flickColumnLeft(c, split, gapPercent)
+        val left = width * SplitGeometry.flickColumnLeft(c, split, gapPercent, leftNum)
         val cx = left + colW / 2
         val cy = 4 * dp + r * rowH + rowH / 2
         val t = turn
@@ -380,7 +403,7 @@ class KeyboardView(
                 activeId = e.getPointerId(i)
                 activeRow = ((e.getY(i) - 4 * dp) / rowH).toInt().coerceIn(0, 3)
                 // 分割時の中央ギャップはデッドゾーン (隣キーを発火させない)
-                activeCol = if (width > 0) SplitGeometry.flickColumnAt(e.getX(i) / width, split, gapPercent) ?: -1 else -1
+                activeCol = if (width > 0) SplitGeometry.flickColumnAt(e.getX(i) / width, split, gapPercent, leftNum) ?: -1 else -1
                 startX = e.getX(i)
                 startY = e.getY(i)
                 flickDir = 0
@@ -462,7 +485,7 @@ class KeyboardView(
     private fun turnRootFor(r: Int, displayCol: Int): TurnNode? {
         if (!turnFlick || isSide(displayCol) || isToggleSlot(r, displayCol)) return null
         if (h.inputMode != InputHandler.InputMode.HIRAGANA || h.subMode != InputHandler.SubMode.KANA) return null
-        if (leftNumber && displayCol in 1..3) return null
+        if (leftNum && displayCol in 1..5) return null   // 数字・括弧・内側機能列にはターンなし (かな6..8のみ)
         val key = keyFor(r, displayCol) ?: return null
         if (key.special != null) return null
         val parts = listOf(key.center, key.left, key.up, key.right, key.down)
@@ -489,19 +512,20 @@ class KeyboardView(
         // トリム: 外周の機能キー (⌫・◀・▶ を除く) から文字キー領域へ滑らせる
         if (!turnFlick || !trimFlick || !isSide(displayCol)) return
         if (h.inputMode != InputHandler.InputMode.HIRAGANA || h.subMode != InputHandler.SubMode.KANA) return
-        val logical = SplitGeometry.flickLogicalCol(displayCol, split)
+        val logical = SplitGeometry.flickLogicalCol(displayCol, split, leftNum)
         if ((logical == 4 && r == 0) || r == 1) return   // ⌫・◀・▶ からは始まらない
         val top = 4 * dp
         val bottom = top + rowH * 4
         val w = colW()
-        val areas = if (!split) {
-            listOf(TrimTracker.Area(w, top, w * 4, bottom))
-        } else {
-            val rightLeft = width * SplitGeometry.flickColumnLeft(4, true, gapPercent)
-            listOf(
-                TrimTracker.Area(w, top, w * 4, bottom),
-                TrimTracker.Area(rightLeft, top, rightLeft + w * 3, bottom),
-            )
+        fun area(fromCol: Int, toColExclusive: Int): TrimTracker.Area {
+            val left = width * SplitGeometry.flickColumnLeft(fromCol, split, gapPercent, leftNum)
+            val right = width * SplitGeometry.flickColumnLeft(toColExclusive - 1, split, gapPercent, leftNum) + w
+            return TrimTracker.Area(left, top, right, bottom)
+        }
+        val areas = when {
+            !split -> listOf(area(1, 4))
+            leftNum -> listOf(area(1, 5), area(6, 9))   // 左=数字+括弧、右=かな (内側機能列は除く)
+            else -> listOf(area(1, 4), area(4, 7))
         }
         val th = TrimTracker.Thresholds(flick = threshold, depth = TrimTracker.depthDp(thresholdDp.toFloat()) * dp)
         trim = areas.map { TrimTracker(it, th, x, y) }
@@ -546,28 +570,42 @@ class KeyboardView(
 
     /** 押した瞬間に動くキー: ⌫ と ◀ ▶ (押し続けると繰り返す)。記号・空白は長押しを待つ */
     private fun onDown(r: Int, displayCol: Int) {
-        val c = SplitGeometry.flickLogicalCol(displayCol, split)
         longFired = false
+        val leftSide = displayCol == 0
+        val rightSide = displayCol == colCount() - 1
         when {
-            c == 0 && r == 2 -> armLong("onehand-left")
-            c == 4 && r == 2 -> armLong("onehand-right")
-            c == 4 && r == 3 -> armEnterLong()   // ⏎長押し: 未確定があれば残りを全部確定
+            leftSide && r == 2 -> armLong("onehand-left")
+            rightSide && r == 2 -> armLong("onehand-right")
+            rightSide && r == 3 -> armEnterLong()   // ⏎長押し: 未確定があれば残りを全部確定
         }
         when {
-            c == 4 && r == 0 -> startRepeat(500, 100, 100) { h.handleBackspace() }
-            c == 0 && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorLeft() }
-            c == 4 && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorRight() }
+            rightSide && r == 0 -> startRepeat(500, 100, 100) { h.handleBackspace() }
+            (leftSide || isInnerFunc(displayCol)) && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorLeft() }
+            rightSide && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorRight() }
         }
     }
 
     private fun onUp(r: Int, displayCol: Int, d: Int) {
-        val c = SplitGeometry.flickLogicalCol(displayCol, split)
         if (isToggleSlot(r, displayCol)) {
             h.toggleLeftNumber()
             lastAlpha = ""
             return
         }
-        if (c == 0) {
+        if (isInnerFunc(displayCol)) {
+            // 右ブロック左端の機能列 (Mozkey形): 取消・◀ (押下時リピート)・&・↔ (入力中は゛)
+            when (r) {
+                0 -> h.undoLastDeletion()
+                2 -> h.handleLeftNumberKey("&")
+                3 -> when (d) {
+                    2 -> h.handleVariantTo(InputHandler.Variant.HANDAKU)
+                    4 -> h.handleVariantTo(InputHandler.Variant.SMALL)
+                    else -> h.handleVariantCycle()
+                }
+            }
+            lastAlpha = ""
+            return
+        }
+        if (displayCol == 0) {
             when (r) {
                 0 -> h.undoLastDeletion()
                 2 -> {
@@ -580,7 +618,7 @@ class KeyboardView(
             lastAlpha = ""
             return
         }
-        if (c == 4) {
+        if (displayCol == colCount() - 1) {
             when (r) {
                 2 -> h.handleSpaceKey()
                 3 -> h.handleEnterKey()
@@ -590,8 +628,8 @@ class KeyboardView(
         }
         val key = keyFor(r, displayCol) ?: return
         when {
-            leftNumber && displayCol in 1..3 -> {
-                // 左ブロック (数字とフリック記号) は未確定化が既定 (直接確定への切替は InputHandler 側の1箇所)
+            leftNum && displayCol in 1..4 -> {
+                // 左ブロック (数字・フリック記号・括弧列) は未確定化が既定 (直接確定への切替は InputHandler 側の1箇所)
                 h.handleLeftNumberKey(key.at(d))
                 lastAlpha = ""
             }
@@ -651,6 +689,17 @@ class KeyboardView(
 
     companion object {
         private val ASCII_PUNCT = mapOf("、" to ",", "。" to ".", "！" to "!", "？" to "?", "…" to "...")
+
+        /**
+         * 左数字時の左ブロック右端の括弧列 (Mozkey形)。タップで組、左右フリックで片側だけ。
+         * 組の確定時は既存の括弧自動組入でカーソルが間に入る。最下段は・ (左右に…／／)。
+         */
+        private val BRACKET_COLUMN = listOf(
+            Tables.FlickKey("（）", "（", null, "）", null, null),
+            Tables.FlickKey("「」", "「", null, "」", null, null),
+            Tables.FlickKey("【】", "【", null, "】", null, null),
+            Tables.FlickKey("・", "…", null, "／", null, null),
+        )
     }
 }
 

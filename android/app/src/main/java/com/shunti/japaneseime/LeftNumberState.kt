@@ -1,0 +1,55 @@
+package com.shunti.japaneseime
+
+/**
+ * 左数字モードの状態遷移と判定 (純粋関数。設計: shunti-left-number-design-20261227)。
+ * 分割かなフリックの左3列を数字表に差し替える。状態はセッション内のみで永続化しない。
+ */
+object LeftNumberState {
+
+    /** あA1循環の現在位置 */
+    enum class CycleMode { KANA, ALPHA, NUMERIC }
+
+    /**
+     * 左数字を表示するか。分割が有効で、かなフリック表示中のときだけ。
+     * 分割を切る・カバー画面・片手・フローティングでは表示だけ通常に戻り、状態は保持する。
+     */
+    fun visible(splitEligible: Boolean, hiragana: Boolean, subKana: Boolean, kanaLayoutFlick: Boolean): Boolean =
+        splitEligible && hiragana && subKana && kanaLayoutFlick
+
+    /** ↔で反転できるか。入力中 (未確定・候補選択・文節) は↔が゛表示になり押せない */
+    fun canToggle(composing: Boolean): Boolean = !composing
+
+    /** ↔タップ後の状態。入力中は無効化して現状維持 */
+    fun toggled(current: Boolean, composing: Boolean): Boolean =
+        if (canToggle(composing)) !current else current
+
+    /** kanaLayout変更後の状態。フリック以外では↔の置き場所が無いためリセット */
+    fun afterKanaLayoutChange(current: Boolean, kanaLayoutFlick: Boolean): Boolean =
+        if (kanaLayoutFlick) current else false
+
+    /**
+     * あA1循環の遷移先。左数字が有効な間 (状態ONかつ分割可能) は かな⇔英字 の2状態だけで、
+     * 数字パッドへ行かない。英字からもかな (左数字) へ直接戻る。
+     * それ以外は現行循環 (かな→英字→数字パッドは設定ONのときだけ→かな)。
+     */
+    fun cycleTarget(current: CycleMode, numericPad: Boolean, leftNumberActive: Boolean): CycleMode =
+        if (leftNumberActive) {
+            when (current) {
+                CycleMode.KANA -> CycleMode.ALPHA
+                CycleMode.ALPHA, CycleMode.NUMERIC -> CycleMode.KANA
+            }
+        } else {
+            when (current) {
+                CycleMode.KANA -> CycleMode.ALPHA
+                CycleMode.ALPHA -> if (numericPad) CycleMode.NUMERIC else CycleMode.KANA
+                CycleMode.NUMERIC -> CycleMode.KANA
+            }
+        }
+
+    /**
+     * 左ブロック入力を直接確定へ落とすか。通常欄では未確定化し、右ブロックのかなと
+     * 同じ1つの未確定としてたまる。数値・電話・日時欄、パスワード欄、TYPE_NULL欄では直接確定。
+     */
+    fun directCommit(numericField: Boolean, passwordField: Boolean, typeNullField: Boolean): Boolean =
+        numericField || passwordField || typeNullField
+}

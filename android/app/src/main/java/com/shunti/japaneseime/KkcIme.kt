@@ -203,6 +203,15 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun applyEffectiveWidth() {
         val eff = effectiveWidth()
         flick?.split = eff.split && currentMode() == SplitGeometry.Mode.FLICK
+        // 左数字: 分割が効く画面かどうかを渡し、表示フラグを合わせる (状態自体は InputHandler が保持)
+        input.updateLeftNumberEligible(
+            SplitGeometry.splitEligible(
+                settings.splitKeyboard, resources.configuration.screenWidthDp,
+                if (settings.floating) "off" else settings.oneHanded, settings.floating,
+            ),
+        )
+        flick?.leftNumber = input.leftNumberVisible
+        flick?.leftNumberToggle = input.leftNumberToggleVisible
         qwerty?.split = eff.split && currentMode() == SplitGeometry.Mode.QWERTY
         qwerty?.glide = settings.glideEnabled && qwerty?.split != true
         if (settings.floating || settings.oneHanded != "off") return

@@ -55,9 +55,12 @@ class InputHandler(
         private set
     // 分割が効く画面かどうかは KkcIme が画面幅・設定から決めて渡す (applyEffectiveWidth)
     private var leftNumberEligible = false
-    /** 左数字を表示しているか (↔の表示・左3列の差し替えの判定) */
+    /** 左数字を表示しているか (左3列の差し替えの判定) */
     val leftNumberVisible: Boolean
-        get() = leftNumber && LeftNumberState.visible(
+        get() = leftNumber && leftNumberToggleVisible
+    /** ↔入口を表示するか (左数字のON/OFFによらず、分割かなフリックのときだけ) */
+    val leftNumberToggleVisible: Boolean
+        get() = LeftNumberState.visible(
             leftNumberEligible, inputMode == InputMode.HIRAGANA, subMode == SubMode.KANA,
             settings.kanaLayout == "FLICK",
         )

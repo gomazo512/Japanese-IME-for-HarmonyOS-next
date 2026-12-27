@@ -34,6 +34,10 @@ class KeyboardView(
     var hints = true   // フリックの上下左右の小さい字を出すか (設定)
     var split = false  // 分割表示 (8列+中央ギャップ)。KkcIme が画面幅と設定から決める
         set(v) { if (field != v) { field = v; invalidate() } }
+    var leftNumber = false  // 左数字表示 (左3列を数字表に差し替え)。KkcIme が決める
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var leftNumberToggle = false  // ↔入口の表示 (左数字OFFでも入口として出す)。KkcIme が決める
+        set(v) { if (field != v) { field = v; invalidate() } }
 
     private val bg = Paint()
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -73,6 +77,17 @@ class KeyboardView(
         else -> tables.FLICK_GRID
     }
 
+    /** 表示列のキー。左数字中は左ブロック (表示列1..3) だけ数字表に差し替え、右ブロックはかなのまま */
+    private fun keyFor(r: Int, displayCol: Int): Tables.FlickKey? {
+        val logical = SplitGeometry.flickLogicalCol(displayCol, split)
+        val g = if (leftNumber && displayCol in 1..3) tables.NUM_FLICK_GRID else grid()
+        return g.getOrNull(r)?.getOrNull(logical - 1)
+    }
+
+    /** ↔キーの場所 (右ブロック下段左端 = ゛の重複スロット)。入力中は゛に戻る */
+    private fun isToggleSlot(r: Int, displayCol: Int): Boolean =
+        leftNumberToggle && split && r == 3 && displayCol == 4 && h.inputState == InputHandler.InputState.IDLE
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (rowH * 4 + 8 * dp).toInt())
     }
@@ -110,7 +125,6 @@ class KeyboardView(
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
-        val g = grid()
         val w = colW()
         val k = fitScale(w - 6 * dp, rowH - 6 * dp, 66 * dp, 61 * dp)   // 基準は幅 360dp・高さ 100% のキー
         big.textSize = 22 * dp * k
@@ -121,8 +135,8 @@ class KeyboardView(
             rect.set(left + 3 * dp, 4 * dp + r * rowH + 3 * dp, left + w - 3 * dp, 4 * dp + (r + 1) * rowH - 3 * dp)
             val active = r == activeRow && c == activeCol
             val side = isSide(c)
-            val key = if (side) null else g.getOrNull(r)?.getOrNull(SplitGeometry.flickLogicalCol(c, split) - 1)
-            val special = side || key?.special == "dakuten" || key?.special == "case"
+            val key = if (side) null else keyFor(r, c)
+            val special = side || isToggleSlot(r, c) || key?.special == "dakuten" || key?.special == "case"
             keyPaint.color = theme.getValue(
                 when {
                     active && !side -> "accentSoft"
@@ -142,13 +156,13 @@ class KeyboardView(
                 canvas.drawText(s, cx, cy - (p.descent() + p.ascent()) / 2, p)
                 continue
             }
-            // 中央の字 (押している間はフリックの向きの字)
-            val center = keyText(key, if (active) flickDir else 0)
+            // 中央の字 (押している間はフリックの向きの字)。↔スロットは入力中だけ゛に戻る
+            val center = if (isToggleSlot(r, c)) "↔" else keyText(key, if (active) flickDir else 0)
             val p = if (center.length > 1) small else big
             p.color = theme.getValue("textPrimary")
             canvas.drawText(center, cx, cy - (p.descent() + p.ascent()) / 2, p)
             // 上下左右の小さいヒント
-            if (key.special == "case" || (!hints && !active)) continue
+            if (isToggleSlot(r, c) || key.special == "case" || (!hints && !active)) continue
             val dx = rect.width() * 0.34f
             val dy = rect.height() * 0.32f
             for (d in 1..4) {
@@ -183,7 +197,7 @@ class KeyboardView(
                 flickDir = 0
                 if (activeCol >= 0) {
                     haptic()
-                    onDown(activeRow, SplitGeometry.flickLogicalCol(activeCol, split))
+                    onDown(activeRow, activeCol)
                 }
                 invalidate()
             }
@@ -220,7 +234,7 @@ class KeyboardView(
         cancelLong()
         val i = e.findPointerIndex(activeId)
         if (activeRow >= 0 && activeCol >= 0 && !longFired && i >= 0) {
-            onUp(activeRow, SplitGeometry.flickLogicalCol(activeCol, split), dir(e.getX(i) - startX, e.getY(i) - startY))
+            onUp(activeRow, activeCol, dir(e.getX(i) - startX, e.getY(i) - startY))
         }
         activeRow = -1
         activeCol = -1
@@ -247,7 +261,8 @@ class KeyboardView(
     }
 
     /** 押した瞬間に動くキー: ⌫ と ◀ ▶ (押し続けると繰り返す)。記号・空白は長押しを待つ */
-    private fun onDown(r: Int, c: Int) {
+    private fun onDown(r: Int, displayCol: Int) {
+        val c = SplitGeometry.flickLogicalCol(displayCol, split)
         longFired = false
         when {
             c == 0 && r == 2 -> armLong("onehand-left")
@@ -260,7 +275,13 @@ class KeyboardView(
         }
     }
 
-    private fun onUp(r: Int, c: Int, d: Int) {
+    private fun onUp(r: Int, displayCol: Int, d: Int) {
+        val c = SplitGeometry.flickLogicalCol(displayCol, split)
+        if (isToggleSlot(r, displayCol)) {
+            h.toggleLeftNumber()
+            lastAlpha = ""
+            return
+        }
         if (c == 0) {
             when (r) {
                 0 -> h.undoLastDeletion()
@@ -282,8 +303,13 @@ class KeyboardView(
             if (r != 0) lastAlpha = ""
             return
         }
-        val key = grid().getOrNull(r)?.getOrNull(c - 1) ?: return
+        val key = keyFor(r, displayCol) ?: return
         when {
+            leftNumber && displayCol in 1..3 -> {
+                // 左ブロック (数字とフリック記号) は未確定化が既定 (直接確定への切替は InputHandler 側の1箇所)
+                h.handleLeftNumberKey(key.at(d))
+                lastAlpha = ""
+            }
             key.special == "dakuten" -> when (d) {   // 上 = ゜、下 = 小 (キーに出している字のとおり)。タップと左右は順に切り替え
                 2 -> h.handleVariantTo(InputHandler.Variant.HANDAKU)
                 4 -> h.handleVariantTo(InputHandler.Variant.SMALL)

@@ -186,6 +186,12 @@ class MainActivity : Activity() {
         col.addView(text("記号・空白の長押し (片手切替) と、確定キーの長押し (残りを全部確定) の判定時間です。⌫・◀▶ の繰り返し開始は変わりません。", 12f, secondary = true))
         col.addView(switch("英字の表記違い候補", settings.latinVariants) { settings.latinVariants = it }, lp(top = 8))
         col.addView(text("英字を打つと候補帯に大文字・小文字・全角の形が出て、タップで直前の単語を置き換えます。パスワード・メール・URL の欄では出しません。", 12f, secondary = true))
+        col.addView(switch("ターンフリック", settings.turnFlick) { settings.turnFlick = it }, lp(top = 8))
+        col.addView(text("かなフリックで指を曲げて、濁音・半濁音・小書き (ぁ・ゃ など)・拗音を打てます。あ段は右上 (ぱ は左上) へ斜めにフリックします。曲げる先はキーの角に表示されます。", 12f, secondary = true))
+        col.addView(switch("トリムフリック", settings.trimFlick) { settings.trimFlick = it }, lp(top = 8))
+        col.addView(text("キーボードの外周の機能キー (⌫・◀・▶ を除く) から文字キーの上へ指を滑らせて離すと「っ」を入力します。ターンフリックがオンのときのみ有効です。", 12f, secondary = true))
+        col.addView(switch("ターンフリックの数字入力", settings.turnNumbers) { settings.turnNumbers = it }, lp(top = 8))
+        col.addView(text("お段の方向 (下) へフリックしてから左へ曲げて、左の数字の位置まで動かすと半角の数字を入力します (あ＝1、か＝2 … わ＝0)。ターンフリックがオンのときのみ有効です。", 12f, secondary = true))
 
         section("変換")
         col.addView(text("変換モデル", 14f, secondary = true))

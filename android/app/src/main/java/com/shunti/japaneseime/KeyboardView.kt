@@ -42,6 +42,9 @@ class KeyboardView(
         set(v) { if (field != v) { field = v; invalidate() } }
     var leftNumberToggle = false  // ↔入口の表示 (左数字OFFでも入口として出す)。KkcIme が決める
         set(v) { if (field != v) { field = v; invalidate() } }
+    var turnFlick = false   // ターンフリック (既定オフ)。KkcIme が決める
+    var trimFlick = true    // トリムフリック (ターンON時のみ)
+    var turnNumbers = true  // ターン数字 (ターンON時のみ)
 
     private val bg = Paint()
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -57,6 +60,9 @@ class KeyboardView(
     private var startX = 0f
     private var startY = 0f
     private var flickDir = 0   // 0 タップ, 1 左, 2 上, 3 右, 4 下
+    private var turn: TurnEngine? = null          // ターンフリック判定中 (かなキーだけ)
+    private var trim: List<TrimTracker> = emptyList()  // トリム判定中 (分割時は左右ブロック分)
+    private val turnRoots = HashMap<String, TurnNode?>()
     private var lastAlpha = ""  // 英字: 最後に打った小文字 (a/A キーで大文字にする)
 
     private val timers = Handler(Looper.getMainLooper())
@@ -160,11 +166,27 @@ class KeyboardView(
                 canvas.drawText(s, cx, cy - (p.descent() + p.ascent()) / 2, p)
                 continue
             }
-            // 中央の字 (押している間はフリックの向きの字)。↔スロットは入力中だけ゛に戻る
-            val center = if (isToggleSlot(r, c)) "↔" else keyText(key, if (active) flickDir else 0)
+            // 中央の字 (押している間はフリックの向きの字)。ターン中は現在の選択。↔スロットは入力中だけ゛に戻る
+            val center = when {
+                isToggleSlot(r, c) -> "↔"
+                active && turn != null -> turn!!.node.label
+                else -> keyText(key, if (active) flickDir else 0)
+            }
             val p = if (center.length > 1) small else big
             p.color = theme.getValue("textPrimary")
             canvas.drawText(center, cx, cy - (p.descent() + p.ascent()) / 2, p)
+            // ターン中: 子の角マーク (゛゜小・う・数字) を角／辺に出す。ヒント設定がオフでも出す
+            if (active && turn != null) {
+                for ((_, child) in turn!!.node.children) {
+                    val at = child.guideAt ?: continue
+                    if (child.style == GuideStyle.BUBBLE) continue
+                    hint.color = theme.getValue("accentStrong")
+                    val x = cx + at.dx * rect.width() * 0.38f
+                    val y = cy + at.dy * rect.height() * 0.36f
+                    canvas.drawText(child.mark, x, y - (hint.descent() + hint.ascent()) / 2, hint)
+                }
+                continue
+            }
             // 上下左右の小さいヒント
             if (isToggleSlot(r, c) || key.special == "case" || (!hints && !active)) continue
             val dx = rect.width() * 0.34f
@@ -202,6 +224,7 @@ class KeyboardView(
                 if (activeCol >= 0) {
                     haptic()
                     onDown(activeRow, activeCol)
+                    startTurnOrTrim(activeRow, activeCol, e.getX(i), e.getY(i), e.eventTime)
                 }
                 invalidate()
             }
@@ -214,6 +237,14 @@ class KeyboardView(
                         flickDir = d
                         invalidate()
                     }
+                    // ターン／トリムには履歴点も含めて全点を渡す (速い動きで曲がりを見落とさない)
+                    var changed = false
+                    for (hIdx in 0 until e.historySize) {
+                        changed = feedTurnOrTrim(e.getHistoricalX(i, hIdx), e.getHistoricalY(i, hIdx), e.getHistoricalEventTime(hIdx)) || changed
+                    }
+                    changed = feedTurnOrTrim(e.getX(i), e.getY(i), e.eventTime) || changed
+                    if (trim.any { it.armed }) cancelLong()
+                    if (changed) invalidate()
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -223,6 +254,8 @@ class KeyboardView(
             MotionEvent.ACTION_CANCEL -> {
                 stopRepeat()
                 cancelLong()
+                turn = null
+                trim = emptyList()
                 activeRow = -1
                 activeCol = -1
                 activeId = -1
@@ -238,11 +271,79 @@ class KeyboardView(
         cancelLong()
         val i = e.findPointerIndex(activeId)
         if (activeRow >= 0 && activeCol >= 0 && !longFired && i >= 0) {
-            onUp(activeRow, activeCol, dir(e.getX(i) - startX, e.getY(i) - startY))
+            val t = turn
+            when {
+                trim.any { it.armed } -> {
+                    h.handleDirectKana(TurnTables.TRIM_OUTPUT)
+                    lastAlpha = ""
+                }
+                t != null -> {
+                    val out = t.release(e.eventTime).output
+                    if (out.isNotEmpty()) h.handleDirectKana(out)
+                    lastAlpha = ""
+                }
+                else -> onUp(activeRow, activeCol, dir(e.getX(i) - startX, e.getY(i) - startY))
+            }
         }
+        turn = null
+        trim = emptyList()
         activeRow = -1
         activeCol = -1
         activeId = -1
+    }
+
+    /** ターン対象のかなキーか (かなフリックの文字キーだけ。英字・数字・句読点・゛・左数字の左ブロックは対象外) */
+    private fun turnRootFor(r: Int, displayCol: Int): TurnNode? {
+        if (!turnFlick || isSide(displayCol) || isToggleSlot(r, displayCol)) return null
+        if (h.inputMode != InputHandler.InputMode.HIRAGANA || h.subMode != InputHandler.SubMode.KANA) return null
+        if (leftNumber && displayCol in 1..3) return null
+        val key = keyFor(r, displayCol) ?: return null
+        if (key.special != null) return null
+        val parts = listOf(key.center, key.left, key.up, key.right, key.down)
+        if (parts.any { it != null && it.length != 1 }) return null
+        val labels = parts.joinToString("") { it ?: " " }
+        val cacheKey = labels + if (turnNumbers) ":n" else ":"
+        return turnRoots.getOrPut(cacheKey) { TurnTables.build(labels, numbers = turnNumbers) }
+    }
+
+    private fun startTurnOrTrim(r: Int, displayCol: Int, x: Float, y: Float, time: Long) {
+        turn = null
+        trim = emptyList()
+        turnRootFor(r, displayCol)?.let { root ->
+            turn = TurnEngine(root, TurnEngine.Thresholds(
+                flick = threshold,
+                turn = TurnEngine.turnThresholdDp(thresholdDp.toFloat()) * dp,
+                noise = TurnEngine.NOISE_DP * dp,
+                keyHeight = rowH,
+            )).also { it.down(x, y, time) }
+            return
+        }
+        // トリム: 外周の機能キー (⌫・◀・▶ を除く) から文字キー領域へ滑らせる
+        if (!turnFlick || !trimFlick || !isSide(displayCol)) return
+        if (h.inputMode != InputHandler.InputMode.HIRAGANA || h.subMode != InputHandler.SubMode.KANA) return
+        val logical = SplitGeometry.flickLogicalCol(displayCol, split)
+        if ((logical == 4 && r == 0) || r == 1) return   // ⌫・◀・▶ からは始まらない
+        val top = 4 * dp
+        val bottom = top + rowH * 4
+        val w = colW()
+        val areas = if (!split) {
+            listOf(TrimTracker.Area(w, top, w * 4, bottom))
+        } else {
+            val rightLeft = width * SplitGeometry.flickColumnLeft(4, true, gapPercent)
+            listOf(
+                TrimTracker.Area(w, top, w * 4, bottom),
+                TrimTracker.Area(rightLeft, top, rightLeft + w * 3, bottom),
+            )
+        }
+        val th = TrimTracker.Thresholds(flick = threshold, depth = TrimTracker.depthDp(thresholdDp.toFloat()) * dp)
+        trim = areas.map { TrimTracker(it, th, x, y) }
+    }
+
+    private fun feedTurnOrTrim(x: Float, y: Float, time: Long): Boolean {
+        var changed = false
+        turn?.let { val before = it.node; it.move(x, y, time); if (it.node !== before) changed = true }
+        for (t in trim) if (t.move(x, y)) changed = true
+        return changed
     }
 
     // 長押し: 記号 → 片手 (左)、空白 → 片手 (右)。もう一度で元に戻る (HarmonyOS 版と同じキー)

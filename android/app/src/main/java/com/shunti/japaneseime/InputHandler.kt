@@ -459,7 +459,7 @@ class InputHandler(
         if (direct && composingText.isEmpty()) {
             commitPending()
             insertText(kana)
-            if (inputMode == InputMode.ALPHANUMERIC) latinWord = LatinVariants.append(latinWord, kana)
+            if (inputMode == InputMode.ALPHANUMERIC) trackLatinWord(kana)
             return
         }
         if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) commitTopCandidate()
@@ -513,7 +513,7 @@ class InputHandler(
             if (composingText.isEmpty()) {
                 commitPending()
                 insertText(key)
-                latinWord = LatinVariants.append(latinWord, key)
+                trackLatinWord(key)
                 return
             }
             if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) commitTopCandidate()
@@ -646,6 +646,7 @@ class InputHandler(
             InputState.IDLE -> {
                 if (latinWord.isNotEmpty()) latinWord = latinWord.dropLast(1)
                 deleteBeforeCursor()
+                if (settings.latinVariants) host.render()   // 表記違い候補を消した後の単語に合わせる
                 if (!UnknownWordLearner.truncate()) UnknownWordLearner.abandonRun()
             }
             InputState.BUNSETSU -> leaveBunsetsu()
@@ -1210,7 +1211,17 @@ class InputHandler(
     /** 英字フリックの直接入力 (表記違い候補の追跡つき) */
     fun insertLatinFlick(s: String) {
         insertText(s)
+        trackLatinWord(s)
+    }
+
+    /**
+     * 英字入力の追跡を更新し、候補帯を描き直す。
+     * insertText 内の描画は追跡更新前で、カーソル前の字と追跡中の単語がずれて候補が空になるため、
+     * 更新後に描き直さないと表記違い候補が一切出なかった (2026-12-27 修正)。
+     */
+    private fun trackLatinWord(s: String) {
         latinWord = LatinVariants.append(latinWord, s)
+        if (settings.latinVariants) host.render()
     }
 
     /** a/A キーで直前の小文字を大文字に打ち直す前の追跡調整 */
@@ -1224,14 +1235,14 @@ class InputHandler(
      * カーソルの前が追跡中の単語でなければ出さない (カーソル移動・書き換えでずれたとき)。
      */
     val latinVariantChips: List<String>
-        get() {
-            if (!settings.latinVariants || inputMode != InputMode.ALPHANUMERIC || inputState != InputState.IDLE) return emptyList()
-            if (privateField || !LatinVariants.allowedField(passwordField, typeNullField, mailOrUriField)) return emptyList()
-            if (latinWord.isEmpty()) return emptyList()
-            val before = host.ic?.getTextBeforeCursor(latinWord.length, 0)?.toString() ?: return emptyList()
-            if (before != latinWord) return emptyList()
-            return LatinVariants.variants(latinWord)
-        }
+        get() = LatinVariants.chips(
+            enabled = settings.latinVariants,
+            alphanumeric = inputMode == InputMode.ALPHANUMERIC,
+            idle = inputState == InputState.IDLE,
+            allowed = !privateField && LatinVariants.allowedField(passwordField, typeNullField, mailOrUriField),
+            word = latinWord,
+            before = if (latinWord.isEmpty()) null else host.ic?.getTextBeforeCursor(latinWord.length, 0)?.toString(),
+        )
 
     /** 表記違いを選んだ: 直前の単語を置き換える */
     fun commitLatinVariant(variant: String) {

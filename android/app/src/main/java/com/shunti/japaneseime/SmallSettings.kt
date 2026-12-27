@@ -85,6 +85,13 @@ object LatinVariants {
     /** 英字候補を出してよい欄か。パスワード・TYPE_NULL・メール・URL欄では出さない (和之さん判断 2026-12-27) */
     fun allowedField(password: Boolean, typeNull: Boolean, mailOrUri: Boolean): Boolean =
         !password && !typeNull && !mailOrUri
+
+    /**
+     * 候補帯に出す表記違い。設定オン・英字入力・未確定なし・出してよい欄で、
+     * カーソルの前が追跡中の単語そのもののときだけ出す。
+     */
+    fun chips(enabled: Boolean, alphanumeric: Boolean, idle: Boolean, allowed: Boolean, word: String, before: String?): List<String> =
+        if (enabled && alphanumeric && idle && allowed && word.isNotEmpty() && before == word) variants(word) else emptyList()
 }
 
 /** ⏎長押しの判定。未確定があるときだけ全部確定し、無ければ通常の⏎ */

@@ -67,6 +67,21 @@ class SmallSettingsTest {
         assertEquals(false, LatinVariants.allowedField(password = false, typeNull = false, mailOrUri = true))
     }
 
+    @Test fun latinChips() {
+        // 設定オン・英字入力・カーソル前が追跡中の単語なら表記違いが出る
+        assertEquals(listOf("Demo", "DEMO", "ｄｅｍｏ"),
+            LatinVariants.chips(true, true, true, true, "demo", "demo"))
+        // 既定オフ・かな入力・未確定あり・出せない欄では出ない
+        assertEquals(emptyList<String>(), LatinVariants.chips(false, true, true, true, "demo", "demo"))
+        assertEquals(emptyList<String>(), LatinVariants.chips(true, false, true, true, "demo", "demo"))
+        assertEquals(emptyList<String>(), LatinVariants.chips(true, true, false, true, "demo", "demo"))
+        assertEquals(emptyList<String>(), LatinVariants.chips(true, true, true, false, "demo", "demo"))
+        // 追跡が1字遅れている (描画が追跡更新前) とカーソル前と合わず出ない。これが不具合の形
+        assertEquals(emptyList<String>(), LatinVariants.chips(true, true, true, true, "dem", "demo"))
+        assertEquals(emptyList<String>(), LatinVariants.chips(true, true, true, true, "", ""))
+        assertEquals(emptyList<String>(), LatinVariants.chips(true, true, true, true, "demo", null))
+    }
+
     @Test fun enterLongPress() {
         assertEquals(EnterLongPress.Action.COMMIT_ALL, EnterLongPress.action(hasComposing = true))
         assertEquals(EnterLongPress.Action.NORMAL_ENTER, EnterLongPress.action(hasComposing = false))

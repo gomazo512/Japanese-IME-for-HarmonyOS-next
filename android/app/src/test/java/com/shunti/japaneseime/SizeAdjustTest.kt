@@ -37,9 +37,14 @@ class SizeAdjustTest {
         assertEquals(SizeAdjust.WidthHandle.WIDTH, h(SplitGeometry.Mode.GODAN))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.EMOJI))
-        // 片手中は片手幅、フローティング中はフローティング幅 (モードによらず調整可)
+        // 片手中の通常モードは片手幅。全幅モードは片手中でも中央幅 (分割時) か無効 (非分割時)
         assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.FLICK, split = true, one = "left"))
-        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.QWERTY, one = "right"))
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.MENU, one = "right"))
+        assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true, one = "right"))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY, one = "right"))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.SYMBOL, one = "left"))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.EMOJI, split = true, one = "left"))
+        // フローティング中はフローティング幅 (モードによらず調整可)
         assertEquals(SizeAdjust.WidthHandle.FLOATING, h(SplitGeometry.Mode.FLICK, floating = true))
         assertEquals(SizeAdjust.WidthHandle.FLOATING, h(SplitGeometry.Mode.SYMBOL, floating = true, one = "left"))
     }
@@ -55,6 +60,11 @@ class SizeAdjustTest {
         assertEquals(SizeAdjust.SplitToggle(false, false, false, false), SizeAdjust.splitToggle(true, 800, "off", false))
         // 通常時に押せばON
         assertEquals(SizeAdjust.SplitToggle(true, false, false, false), SizeAdjust.splitToggle(false, 800, "off", false))
+        // 全幅モードは片手中でも分割が効くため、片手を解除せず設定だけ反転する
+        assertEquals(SizeAdjust.SplitToggle(false, false, false, false), SizeAdjust.splitToggle(true, 800, "right", false, fullWidthMode = true))
+        assertEquals(SizeAdjust.SplitToggle(true, false, false, false), SizeAdjust.splitToggle(false, 800, "left", false, fullWidthMode = true))
+        // フローティング中は全幅モードでも解除して分割を効かせる
+        assertEquals(SizeAdjust.SplitToggle(true, false, true, true), SizeAdjust.splitToggle(true, 800, "off", true, fullWidthMode = true))
         // 狭い画面では設定の反転のみで片手・フローティングは維持
         assertEquals(SizeAdjust.SplitToggle(false, false, false, false), SizeAdjust.splitToggle(true, 400, "right", false))
         assertEquals(SizeAdjust.SplitToggle(true, false, false, false), SizeAdjust.splitToggle(false, 400, "off", true))

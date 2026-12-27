@@ -743,7 +743,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     // ---------------------------------------------------------------- MenuView.Host
     override val oneHanded get() = if (settings.floating) "off" else settings.oneHanded
     override val floating get() = settings.floating
-    override val splitKeyboard get() = settings.splitKeyboard
+    override val splitTile get() = SplitGeometry.menuSplitTile(
+        settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating,
+    )
     override val themeLabel get() = listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
     override val clipHistory: List<ClipStore.Clip> get() = clipStore.list()
 
@@ -776,6 +778,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun applySplitToggle(): Boolean {
         val t = SizeAdjust.splitToggle(
             settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating,
+            SplitGeometry.fullWidthMode(currentMode()),
         )
         settings.splitKeyboard = t.splitKeyboard
         if (t.clearOneHanded) settings.oneHanded = "off"
@@ -908,7 +911,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     private fun widthHandleKind(): SizeAdjust.WidthHandle = SizeAdjust.widthHandle(
         currentMode(),
-        SplitGeometry.splitEligible(settings.splitKeyboard, resources.configuration.screenWidthDp,
+        SplitGeometry.splitEligibleForMode(currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
             if (settings.floating) "off" else settings.oneHanded, settings.floating),
         settings.oneHanded, settings.floating,
     )

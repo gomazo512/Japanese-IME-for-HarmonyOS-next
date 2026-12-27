@@ -3,7 +3,8 @@ package com.shunti.japaneseime
 /**
  * 分割キーボードの幾何と実効幅 (純粋関数。設計: shunti-split-design-20261227)。
  * 有効条件は設定ONかつ画面幅600dp超。優先順位は フローティング ＞ 片手 ＞ 分割 ＞ 幅%寄せ。
- * QWERTY・記号・絵文字は幅%寄せに対して常に全幅 (片手・フローティングは維持)。
+ * ただしQWERTY・記号・絵文字は幅%寄せと片手に対して常に全幅 (分割条件を満たせばQWERTYは分割)。
+ * フローティングは窓の移動・大きさ自体に意味があるため全モードで維持する。
  */
 object SplitGeometry {
     const val SPLIT_MIN_WIDTH_DP = 600   // これを超えたら分割 (600ちょうどは分割なし)
@@ -18,6 +19,32 @@ object SplitGeometry {
     fun splitEligible(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean): Boolean =
         splitKeyboard && screenWidthDp > SPLIT_MIN_WIDTH_DP && oneHanded == "off" && !floating
 
+    /** 幅%寄せ・片手によらず全幅にするモード (Mozkey原則)。⚙メニュー・フリック・GODAN・音声は対象外 */
+    fun fullWidthMode(mode: Mode): Boolean =
+        mode == Mode.QWERTY || mode == Mode.SYMBOL || mode == Mode.EMOJI
+
+    /** モード込みの分割可否。全幅モードは片手中でも分割でき、フローティング中はどのモードも分割しない */
+    fun splitEligibleForMode(mode: Mode, splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean): Boolean =
+        splitEligible(splitKeyboard, screenWidthDp, if (fullWidthMode(mode)) "off" else oneHanded, floating)
+
+    /** ⚙メニューの分割タイル表示。active は実際に分割が効いているときだけ */
+    data class MenuSplitTile(val active: Boolean, val label: String)
+
+    /**
+     * 分割タイルは設定値でなく実効状態を表示する。片手・フローティング・カバー画面では
+     * 設定を保持したままオフ表示にし、片手と分割が両方オン表示にならないようにする
+     * (片手中もQWERTYは分割されるため、その旨をラベルに出す。タイルを押せば片手・フローティングを
+     * 解除して分割を効かせ、カバー画面では設定の反転のみ)。
+     */
+    fun menuSplitTile(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean): MenuSplitTile = when {
+        !splitKeyboard -> MenuSplitTile(false, "分割")
+        splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating) -> MenuSplitTile(true, "分割")
+        screenWidthDp <= SPLIT_MIN_WIDTH_DP -> MenuSplitTile(false, "分割 (メインのみ)")
+        floating -> MenuSplitTile(false, "分割 (保留)")
+        oneHanded != "off" -> MenuSplitTile(false, "分割 (QWERTYのみ)")
+        else -> MenuSplitTile(false, "分割")
+    }
+
     fun effectiveWidth(
         mode: Mode,
         splitKeyboard: Boolean,
@@ -30,13 +57,18 @@ object SplitGeometry {
         floatWidthPercent: Int = Settings.FLOAT_PERCENT,
     ): EffectiveWidth {
         if (floating) return EffectiveWidth(floatWidthPercent.coerceIn(Settings.WIDTH_MIN, 100), 50, false)
+        if (fullWidthMode(mode)) {
+            // 片手設定は保持したまま全幅。かなフリックへ戻れば片手が復帰する
+            val split = mode == Mode.QWERTY &&
+                splitEligibleForMode(mode, splitKeyboard, screenWidthDp, oneHanded, floating)
+            return EffectiveWidth(100, 50, split)
+        }
         if (oneHanded != "off") return EffectiveWidth(oneHandWidthPercent.coerceIn(Settings.WIDTH_MIN, 100), if (oneHanded == "left") 0 else 100, false)
         if (splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating)) {
-            // 分割が効く画面では塊は全幅。左右に分けるのはフリック・QWERTY・⚙メニュー (GODAN・パレット・音声は全幅のまま)
+            // 分割が効く画面では塊は全幅。左右に分けるのはフリック・⚙メニュー (GODAN・音声は全幅のまま)
             // 片手・フローティング中は上の分岐で塊ごと寄せ・窓内になるので、メニューもキーボードと同じ側に寄る
-            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.QWERTY || mode == Mode.MENU)
+            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.MENU)
         }
-        if (mode == Mode.QWERTY || mode == Mode.SYMBOL || mode == Mode.EMOJI) return EffectiveWidth(100, 50, false)
         return EffectiveWidth(widthPercent, offsetPercent, false)
     }
 

@@ -228,7 +228,7 @@ class MainActivity : Activity() {
         col.addView(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(sc)) { settings.setFloatWidthPercent(sc, it) }, lp(top = 8))
         col.addView(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
         col.addView(switch("分割キーボード (広い画面で左右に分ける)", settings.splitKeyboard) { settings.splitKeyboard = it }, lp(top = 8))
-        col.addView(text("画面幅が600dpを超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。片手・フローティングの間は効きませんが、調整バーの分割ボタンで片手・フローティングを解除して効かせられます。QWERTYと記号・絵文字の一覧は、幅の設定によらず画面いっぱいに広がります。キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
+        col.addView(text("画面幅が600dpを超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手・幅の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。", 12f, secondary = true))
         col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
         col.addView(text("見た目の変更は、キーボードを次に開いたときに反映されます。", 12f, secondary = true))
 

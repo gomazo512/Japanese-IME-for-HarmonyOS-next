@@ -108,6 +108,22 @@ class FlickGuideTest {
     }
 
     @Test
+    fun screenPlacedGuideTranslatesToViewCoords() {
+        // ビュー内描画はポップアップと同じ画面座標配置をビュー座標へ移す。
+        // キーボード画面位置 y=1700、下から2段目のキー中心 (ビュー内 y=200) では
+        // 中央が2段上 (ビュー内 y=40) でビュー内に入り、ポップアップと重なる
+        val locY = 1700
+        val placed = FlickGuide.place(
+            cross(), 300f, locY + 200f, 1080f, 2400f, 4f,
+            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
+        )
+        val inView = placed.associateBy { it.label }.mapValues { it.value.cy - locY }
+        assertEquals(40f, inView.getValue("あ"), 0.01f)
+        assertEquals(-40f, inView.getValue("う"), 0.01f)   // 上セルはビュー外 (ポップアップ側)
+        assertEquals(120f, inView.getValue("お"), 0.01f)
+    }
+
+    @Test
     fun aboveOffsetStillClampedAtTop() {
         // 最上段で2段上へずらしても、上セルが切れない位置までクランプで戻る
         val placed = FlickGuide.place(

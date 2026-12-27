@@ -299,14 +299,24 @@ class KeyboardView(
         return GuideSpec(cells, cx, cy, cellH)
     }
 
-    /** ポップアップが出ていないときの従来描画 (ビュー内クランプ) */
+    /**
+     * ビュー内描画。ポップアップと同じ画面座標の配置をビュー座標へ移して描くので、
+     * ビュー内に入る部分はポップアップとぴったり重なる。ポップアップが IME ウィンドウの
+     * 下に回る・出せない環境でも、ビュー内の分は必ず見える (ガイドが消えない)。
+     * はみ出す分はキャンバスで切れ、ポップアップ側が受け持つ。
+     */
     private fun drawFlickGuide(canvas: Canvas, colW: Float, k: Float) {
-        if (guidePopup?.isShowing == true) return
         val spec = guideSpec(colW) ?: return
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val dm = resources.displayMetrics
         val placed = FlickGuide.place(
-            spec.cells, spec.cx, spec.cy, width.toFloat(), height.toFloat(), 2 * dp,
+            spec.cells, loc[0] + spec.cx, loc[1] + spec.cy,
+            dm.widthPixels.toFloat(), dm.heightPixels.toFloat(), 2 * dp,
             offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
-        )
+        ).map {
+            FlickGuide.Placed(it.label, it.cx - loc[0], it.cy - loc[1], it.w, it.h, it.selected, it.kind)
+        }
         drawGuideCells(canvas, placed, spec.cellH, theme, dp, big, small, keyPaint, outline, rect)
         // 字の大きさをキー描画用に戻す (次の onDraw で当て直すが、念のため)
         big.textSize = 22 * dp * k
@@ -365,6 +375,9 @@ class KeyboardView(
                     isFocusable = false
                     isOutsideTouchable = false
                     isClippingEnabled = false   // 画面端・キーボードの外へはみ出してよい
+                    // IME から出すポップアップは attached dialog 型にしないと
+                    // IME ウィンドウの下に回って見えなくなる
+                    windowLayoutType = android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG
                     setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                     elevation = 8 * dp
                     showAtLocation(this@KeyboardView, Gravity.NO_GRAVITY, minX.toInt(), minY.toInt())

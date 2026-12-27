@@ -33,6 +33,7 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
         fun toggleOneHanded(side: String)
         fun toggleFloating()
         fun toggleSplit()
+        fun openSizeAdjust()
         fun cycleTheme()
         fun openApp(section: String?)
         fun showImePicker()
@@ -94,6 +95,7 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
             Triple("片手 (右)", host.oneHanded == "right") { host.toggleOneHanded("right") },
             Triple("フローティング", host.floating) { host.toggleFloating() },
             Triple("分割", host.splitKeyboard) { host.toggleSplit() },
+            Triple("サイズ調整", false) { host.openSizeAdjust() },
             Triple("テーマ: ${host.themeLabel}", false) { host.cycleTheme() },
             Triple("辞書に登録", false) { host.openApp("dict") },
             Triple("アプリの設定", false) { host.openApp(null) },

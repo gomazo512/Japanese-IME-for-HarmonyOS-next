@@ -69,6 +69,15 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private var menu: MenuView? = null
     private var voicePanel: VoicePanel? = null
     private var root: FrameLayout? = null
+    // サイズ調整バー (⚙メニューから開く。ドラッグ中はプレビュー値、離したら画面別に自動保存)
+    private var sizeAdjustShowing = false
+    private var adjustBar: LinearLayout? = null
+    private var adjustSplitBtn: TextView? = null
+    private var adjustWidthBtn: TextView? = null
+    private var adjustHeightBtn: TextView? = null
+    private var previewHeight: Int? = null
+    private var previewWidth: Int? = null
+    private var previewGap: Int? = null
     private var block: LinearLayout? = null   // 候補の帯 + キーボード (片手・フローティングで動かす塊)
     private var theme: Map<String, Int> = emptyMap()
     private var navInset = 0   // 画面下のナビゲーションバーの高さ (最後に分かった値)
@@ -171,10 +180,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     // ---------------------------------------------------------------- 画面の組み立て
     /** いまの画面クラス (カバー600dp以下/メイン601dp以上)。高さ・幅・位置・ギャップ・フローティング位置は画面別記憶 */
     private fun screenClass() = SizeAdjust.screenClass(resources.configuration.screenWidthDp)
-    private fun heightPercent() = settings.heightPercentFor(screenClass())
-    private fun widthPercent() = settings.widthPercentFor(screenClass())
+    private fun heightPercent() = previewHeight ?: settings.heightPercentFor(screenClass())
+    private fun widthPercent() = previewWidth ?: settings.widthPercentFor(screenClass())
     private fun offsetPercent() = settings.offsetPercentFor(screenClass())
-    private fun gapPercent() = settings.gapPercentFor(screenClass())
+    private fun gapPercent() = previewGap ?: settings.gapPercentFor(screenClass())
 
     private fun sig() = listOf(
         settings.isDark(this), screenClass(), heightPercent(), settings.flickHints, widthPercent(), offsetPercent(), gapPercent(), settings.bottomExtraDp,
@@ -223,6 +232,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         flick?.leftNumberToggle = input.leftNumberToggleVisible
         qwerty?.split = eff.split && currentMode() == SplitGeometry.Mode.QWERTY
         qwerty?.glide = settings.glideEnabled && qwerty?.split != true
+        updateAdjustBar()
         if (settings.floating || settings.oneHanded != "off") return
         val b = block ?: return
         val screenW = resources.displayMetrics.widthPixels
@@ -308,10 +318,12 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             visibility = suggHidden()
             addView(sScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
+        val adjBar = buildAdjustBar(dp)
         val blk = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(theme.getValue("panelBg"))
             if (floating) addView(DragHandle(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (20 * dp).toInt()))
+            addView(adjBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (42 * dp).toInt()))
             addView(sBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (34 * dp).toInt()))
             addView(strip)
             addView(frame)
@@ -361,6 +373,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             }
             r.post { r.requestApplyInsets() }
         }
+        adjustBar = adjBar
         bar = b
         scroll = sc
         suggBox = sBox
@@ -509,7 +522,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     /** キーボードを開くたびに、設定画面で変えた見た目を反映し、新しいコピーがないか見る */
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        if (root != null && sig() != viewSig) setInputView(onCreateInputView())
+        if (root != null && !sizeAdjustShowing && sig() != viewSig) setInputView(onCreateInputView())
         styleNavBar()   // 開くたびに当て直す (窓を作り直すと戻ることがある)
         readClip()
         openEngine()   // 設定で変換モデルを替えた (同じなら何もしない)
@@ -723,6 +736,150 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override fun toggleSplit() {
         settings.splitKeyboard = !settings.splitKeyboard
         setInputView(onCreateInputView())   // メニューを開いたまま分割だけ切り替える
+    }
+
+    override fun openSizeAdjust() {
+        input.subMode = InputHandler.SubMode.KANA   // メニューを閉じて通常キーボードへ戻り、調整バーを出す
+        sizeAdjustShowing = true
+        adjustBar?.visibility = View.VISIBLE
+        render()
+        updateAdjustBar()
+    }
+
+    private fun closeSizeAdjust() {
+        sizeAdjustShowing = false
+        adjustBar?.visibility = View.GONE
+        viewSig = sig()   // 保存済みの値で作り直しを走らせない
+    }
+
+    /** 調整バーの部品: 分割ON/OFF・幅ハンドル・高さハンドル・完了 */
+    private fun buildAdjustBar(dp: Float): LinearLayout {
+        fun btn(weight: Float) = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(theme.getValue("textPrimary"))
+            setBackgroundColor(theme.getValue("specialBg"))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
+                setMargins((3 * dp).toInt(), (3 * dp).toInt(), (3 * dp).toInt(), (3 * dp).toInt())
+            }
+        }
+        val splitBtn = btn(1f).apply {
+            setOnClickListener {
+                tick()
+                settings.splitKeyboard = !settings.splitKeyboard
+                applyEffectiveWidth()
+                viewSig = sig()
+                render()
+            }
+        }
+        val widthBtn = btn(1.4f)
+        val heightBtn = btn(1.4f)
+        val doneBtn = btn(0.8f).apply {
+            text = "完了"
+            setOnClickListener { tick(); closeSizeAdjust() }
+        }
+        // 高さ: 上下ドラッグ (上へ引くと高く)。絶対座標で測る (震え防止)
+        var hStartY = 0f; var hStartV = 100
+        heightBtn.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { hStartY = e.rawY; hStartV = heightPercent(); tick() }
+                MotionEvent.ACTION_MOVE -> {
+                    previewHeight = SizeAdjust.dragValue(hStartV, -(e.rawY - hStartY) / dp, 2f, Settings.HEIGHT_MIN, Settings.HEIGHT_MAX)
+                    applyHeightPreview()
+                    updateAdjustBar()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    previewHeight?.let { settings.setHeightPercent(screenClass(), it) }
+                    previewHeight = null
+                    viewSig = sig()
+                    updateAdjustBar()
+                }
+            }
+            true
+        }
+        // 幅: 分割時は中央幅 (ギャップ)、非分割時は幅%。全幅固定・片手・フローティング中は無効
+        var wStartX = 0f; var wStartV = 100; var wKind = SizeAdjust.WidthHandle.WIDTH
+        widthBtn.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    wKind = widthHandleKind()
+                    wStartX = e.rawX
+                    wStartV = if (wKind == SizeAdjust.WidthHandle.CENTRAL) gapPercent() else widthPercent()
+                    if (wKind == SizeAdjust.WidthHandle.CENTRAL || wKind == SizeAdjust.WidthHandle.WIDTH) tick()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val delta = (e.rawX - wStartX) / dp
+                    when (wKind) {
+                        SizeAdjust.WidthHandle.CENTRAL -> {
+                            previewGap = SizeAdjust.dragValue(wStartV, delta, 4f, Settings.GAP_MIN, Settings.GAP_MAX)
+                            applyEffectiveWidth()
+                        }
+                        SizeAdjust.WidthHandle.WIDTH -> {
+                            previewWidth = SizeAdjust.dragValue(wStartV, delta, 4f, Settings.WIDTH_MIN, 100)
+                            applyEffectiveWidth()
+                        }
+                        else -> {}
+                    }
+                    updateAdjustBar()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    previewGap?.let { settings.setGapPercent(screenClass(), it) }
+                    previewWidth?.let { settings.setWidthPercent(screenClass(), it) }
+                    previewGap = null; previewWidth = null
+                    viewSig = sig()
+                    updateAdjustBar()
+                }
+            }
+            true
+        }
+        adjustSplitBtn = splitBtn; adjustWidthBtn = widthBtn; adjustHeightBtn = heightBtn
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = if (sizeAdjustShowing) View.VISIBLE else View.GONE
+            addView(splitBtn); addView(widthBtn); addView(heightBtn); addView(doneBtn)
+        }
+    }
+
+    private fun widthHandleKind(): SizeAdjust.WidthHandle = SizeAdjust.widthHandle(
+        currentMode(),
+        SplitGeometry.splitEligible(settings.splitKeyboard, resources.configuration.screenWidthDp,
+            if (settings.floating) "off" else settings.oneHanded, settings.floating),
+        settings.oneHanded, settings.floating,
+    )
+
+    /** 高さプレビュー: 全Viewの行高を書き換えて即時反映 (作り直しなし) */
+    private fun applyHeightPreview() {
+        val dp = resources.displayMetrics.density
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val scale = heightPercent() / 100f * (if (settings.floating) 0.85f else 1f)
+        val rowH = (if (landscape) 53 else 67) * dp * scale
+        val kbH = rowH * 4 + 8 * dp
+        flick?.rowH = rowH
+        qwerty?.totalH = kbH; godan?.totalH = kbH; palette?.totalH = kbH; menu?.totalH = kbH; voicePanel?.totalH = kbH
+        for (v in listOf(flick, qwerty, godan, palette, menu, voicePanel)) { v?.requestLayout(); v?.invalidate() }
+        block?.requestLayout()
+    }
+
+    private fun updateAdjustBar() {
+        if (!sizeAdjustShowing) return
+        adjustSplitBtn?.text = if (settings.splitKeyboard) "▦ 分割 ON" else "▦ 分割 OFF"
+        adjustHeightBtn?.text = "↕ 高さ ${heightPercent()}%"
+        val wb = adjustWidthBtn ?: return
+        val kind = widthHandleKind()
+        wb.text = when (kind) {
+            SizeAdjust.WidthHandle.CENTRAL -> "◀ 中央幅 ${gapPercent()}% ▶"
+            SizeAdjust.WidthHandle.WIDTH -> "◀ 幅 ${widthPercent()}% ▶"
+            SizeAdjust.WidthHandle.DISABLED_FIXED -> if (settings.floating) "全幅 (フローティング)" else "全幅 (片手)"
+            SizeAdjust.WidthHandle.DISABLED_FULL -> "全幅 (" + when (currentMode()) {
+                SplitGeometry.Mode.QWERTY -> "QWERTY"
+                SplitGeometry.Mode.SYMBOL -> "記号"
+                SplitGeometry.Mode.EMOJI -> "絵文字"
+                SplitGeometry.Mode.GODAN -> "GODAN"
+                else -> "分割"
+            } + ")"
+        }
+        val enabled = kind == SizeAdjust.WidthHandle.CENTRAL || kind == SizeAdjust.WidthHandle.WIDTH
+        wb.setTextColor(theme.getValue(if (enabled) "textPrimary" else "textSecondary"))
     }
 
     override fun cycleTheme() {

@@ -194,6 +194,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         settings.isDark(this), screenClass(), heightPercent(), settings.flickHints, widthPercent(), offsetPercent(), gapPercent(), settings.bottomExtraDp,
         settings.oneHanded, settings.floating, settings.splitKeyboard, resources.configuration.orientation, resources.configuration.screenWidthDp,
         oneHandWidthPercent(), floatWidthPercent(),
+        settings.flickThresholdDp, settings.longPressMs, settings.candidateRows, settings.candidateTextSp, settings.candidateRowDp,
     ).joinToString("/")
 
     /** いま出している画面の種類 (実効幅の判定用) */
@@ -293,9 +294,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             it.theme = theme
             it.hints = settings.flickHints
             it.rowH = rowH
+            it.thresholdDp = settings.flickThresholdDp
+            it.longMs = settings.longPressMs.toLong()
         }
-        val qw = QwertyKeyboardView(this, input, tables, ::tick, ::special).also { it.theme = theme; it.totalH = kbH; it.glide = settings.glideEnabled }
-        val gd = GodanKeyboardView(this, input, tables, ::tick).also { it.theme = theme; it.totalH = kbH; it.mirror = settings.godanMirror }
+        val qw = QwertyKeyboardView(this, input, tables, ::tick, ::special).also { it.theme = theme; it.totalH = kbH; it.glide = settings.glideEnabled; it.longMs = settings.longPressMs.toLong() }
+        val gd = GodanKeyboardView(this, input, tables, ::tick).also { it.theme = theme; it.totalH = kbH; it.mirror = settings.godanMirror; it.longMs = settings.longPressMs.toLong() }
         val pal = PaletteView(this, input, tables, recent, ::tick).also { it.theme = theme; it.totalH = kbH }
         val mv = MenuView(this, this, ::tick).also { it.theme = theme; it.totalH = kbH }
         val vp = VoicePanel(this, ::tick).also { it.host = this; it.theme = theme; it.totalH = kbH; it.visibility = View.GONE; it.learn = voiceLearn }

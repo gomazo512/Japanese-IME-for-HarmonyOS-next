@@ -696,6 +696,43 @@ class InputHandler(
         }
     }
 
+    /** 未確定があるか (⏎長押しを取るかの判定) */
+    val hasComposing: Boolean get() = inputState != InputState.IDLE
+
+    /**
+     * ⏎長押し: 未確定の残りを全部確定する (文節の残りも含め1回で)。
+     * 未確定が無ければ通常の⏎。トグルは無い (常時有効)。
+     */
+    fun handleEnterLongPress() {
+        if (EnterLongPress.action(hasComposing) == EnterLongPress.Action.NORMAL_ENTER) {
+            handleEnterKey()
+            return
+        }
+        if (dropIfTaken()) return
+        dismissPendingInferred()
+        flushLiveNow()
+        when (inputState) {
+            InputState.BUNSETSU -> commitBunsetsu()   // 全部の文節を今の表記で確定 (取消記録は1件)
+            InputState.SELECTING -> {
+                // 選んでいる候補 + 変換範囲の外の残りも含め、見えている形で全部確定
+                val text = (candidates.getOrNull(selectedCandidateIndex) ?: "") + splitAtConversionEnd(composingText).second
+                if (text.isEmpty()) commitPending() else {
+                    val reading = composingText
+                    insertLearned(if (privateField) null else learnCommit(reading, text), text, reading)
+                    ctx += text
+                    resetComposition()
+                    pushPredictions(text)
+                }
+            }
+            InputState.COMPOSING -> {
+                // ライブ変換が見えているときはその形、そうでなければ読みのまま全部確定
+                if (liveTop() != null && romaji.pending().isEmpty() && conversionEnd == 0) commitTopCandidate()
+                else commitRaw(confirm = true)
+            }
+            InputState.IDLE -> handleEnterKey()
+        }
+    }
+
     private fun multiLine(): Boolean =
         ((host.editorInfo?.inputType ?: 0) and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
 

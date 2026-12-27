@@ -29,7 +29,9 @@ class KeyboardView(
         set(v) { field = v; applyTheme(); invalidate() }
 
     private val dp = resources.displayMetrics.density
-    private val threshold = 20 * dp
+    var thresholdDp = SmallSettings.FLICK_DEFAULT  // フリック感度 (設定)。KkcIme が決める
+    private val threshold get() = thresholdDp * dp
+    var longMs = SmallSettings.LONG_DEFAULT.toLong()  // 長押し判定 (設定)。KkcIme が決める
     var rowH = 56 * dp
     var hints = true   // フリックの上下左右の小さい字を出すか (設定)
     var split = false  // 分割表示 (8列+中央ギャップ)。KkcIme が画面幅と設定から決める
@@ -254,12 +256,23 @@ class KeyboardView(
             special(action)
         }
         longPress = r
-        timers.postDelayed(r, LONG_MS)
+        timers.postDelayed(r, longMs)
     }
 
     private fun cancelLong() {
         longPress?.let { timers.removeCallbacks(it) }
         longPress = null
+    }
+
+    private fun armEnterLong() {
+        if (!h.hasComposing) return   // 未確定が無ければ長押しを取らず、離した時点で通常の⏎
+        val r = Runnable {
+            longFired = true
+            haptic()
+            h.handleEnterLongPress()
+        }
+        longPress = r
+        timers.postDelayed(r, longMs)
     }
 
     /** 押した瞬間に動くキー: ⌫ と ◀ ▶ (押し続けると繰り返す)。記号・空白は長押しを待つ */
@@ -269,6 +282,7 @@ class KeyboardView(
         when {
             c == 0 && r == 2 -> armLong("onehand-left")
             c == 4 && r == 2 -> armLong("onehand-right")
+            c == 4 && r == 3 -> armEnterLong()   // ⏎長押し: 未確定があれば残りを全部確定
         }
         when {
             c == 4 && r == 0 -> startRepeat(500, 100, 100) { h.handleBackspace() }
@@ -366,7 +380,6 @@ class KeyboardView(
     }
 
     companion object {
-        const val LONG_MS = 450L
         private val ASCII_PUNCT = mapOf("、" to ",", "。" to ".", "！" to "!", "？" to "?", "…" to "...")
     }
 }

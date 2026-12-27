@@ -28,6 +28,7 @@ class GodanKeyboardView(
     var theme: Map<String, Int> = tables.LIGHT_THEME
         set(v) { field = v; invalidate() }
     var totalH = 0f
+    var longMs = SmallSettings.LONG_DEFAULT.toLong()  // ⏎長押し判定 (設定)。感度は対象外 (22dp固定のまま)
     var mirror = false
         set(v) { field = v; invalidate() }
 
@@ -157,10 +158,12 @@ class GodanKeyboardView(
                 downY = e.getY(i)
                 dirNow = 0
                 haptic()
+                longFired = false
                 when (activeKey?.acts?.get(0)) {   // 押し続けると繰り返す
                     "bs" -> startRepeat { h.handleBackspace() }
                     "left" -> startRepeat { h.handleCursorLeft() }
                     "right" -> startRepeat { h.handleCursorRight() }
+                    "enter" -> armEnterLong()   // ⏎長押し: 未確定があれば残りを全部確定
                 }
                 invalidate()
             }
@@ -168,6 +171,7 @@ class GodanKeyboardView(
                 val i = e.findPointerIndex(activeId)
                 if (i >= 0) {
                     val d = dir(e.getX(i) - downX, e.getY(i) - downY)
+                    if (d != 0) cancelLong()
                     if (d != dirNow) { dirNow = d; invalidate() }
                 }
             }
@@ -177,6 +181,7 @@ class GodanKeyboardView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 stopRepeat()
+                cancelLong()
                 activeKey = null
                 activeId = -1
                 invalidate()
@@ -188,11 +193,12 @@ class GodanKeyboardView(
     /** 押している指のキーを確定する (フリックの向きは、その指のいまの位置で決める) */
     private fun release(e: MotionEvent) {
         stopRepeat()
+        cancelLong()
         val key = activeKey
         val i = e.findPointerIndex(activeId)
         activeKey = null
         activeId = -1
-        if (key != null && i >= 0 && key.acts[0] !in listOf("bs", "left", "right")) fire(key.at(dir(e.getX(i) - downX, e.getY(i) - downY)))
+        if (key != null && i >= 0 && !longFired && key.acts[0] !in listOf("bs", "left", "right")) fire(key.at(dir(e.getX(i) - downX, e.getY(i) - downY)))
     }
 
     private fun fire(act: String) {
@@ -218,6 +224,25 @@ class GodanKeyboardView(
     private fun dir(dx: Float, dy: Float): Int {
         if (abs(dx) < threshold && abs(dy) < threshold) return 0
         return if (abs(dx) >= abs(dy)) (if (dx > 0) 3 else 1) else (if (dy < 0) 2 else 4)
+    }
+
+    private var longFired = false
+    private var longPress: Runnable? = null
+
+    private fun armEnterLong() {
+        if (!h.hasComposing) return
+        val r = Runnable {
+            longFired = true
+            haptic()
+            h.handleEnterLongPress()
+        }
+        longPress = r
+        timers.postDelayed(r, longMs)
+    }
+
+    private fun cancelLong() {
+        longPress?.let { timers.removeCallbacks(it) }
+        longPress = null
     }
 
     private fun startRepeat(action: () -> Unit) {

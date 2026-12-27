@@ -32,6 +32,7 @@ class QwertyKeyboardView(
     var totalH = 0f
     var split = false  // 分割表示 (中央ギャップ)。KkcIme が画面幅と設定から決める
     var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
+    var longMs = SmallSettings.LONG_DEFAULT.toLong()  // 長押し判定 (設定)。KkcIme が決める
         set(v) { if (field != v) { field = v; invalidate() } }
 
     private val dp = resources.displayMetrics.density
@@ -308,6 +309,7 @@ class QwertyKeyboardView(
                     "right" -> startRepeat { h.handleCursorRight() }
                     "symbol" -> armLong("onehand-left")    // 長押しで片手 (左)。もう一度で元に戻る
                     "space" -> armLong("onehand-right")    // 長押しで片手 (右)
+                    "enter" -> armEnterLong()   // ⏎長押し: 未確定があれば残りを全部確定
                 }
                 invalidate()
             }
@@ -451,12 +453,23 @@ class QwertyKeyboardView(
             special(action)
         }
         longPress = r
-        timers.postDelayed(r, KeyboardView.LONG_MS)
+        timers.postDelayed(r, longMs)
     }
 
     private fun cancelLong() {
         longPress?.let { timers.removeCallbacks(it) }
         longPress = null
+    }
+
+    private fun armEnterLong() {
+        if (!h.hasComposing) return   // 未確定が無ければ長押しを取らず、離した時点で通常の⏎
+        val r = Runnable {
+            longFired = true
+            haptic()
+            h.handleEnterLongPress()
+        }
+        longPress = r
+        timers.postDelayed(r, longMs)
     }
 
     private fun startRepeat(action: () -> Unit) {

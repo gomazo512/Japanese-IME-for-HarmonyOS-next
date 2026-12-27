@@ -16,18 +16,39 @@ object Brackets {
 
     private val OPENS = ALL.map { it.first }
     private val CLOSES = ALL.map { it.second }
+    private val PAIR_TEXTS = ALL.map { it.first + it.second }
+
+    /** 括弧の組そのもの (（）・()・「」など) か。＜＞・<>・‘’ のように単体では組にしないものも、組で打てば組として扱う */
+    fun isPair(text: String): Boolean = text in PAIR_TEXTS
+
+    /** 末尾の括弧の組 (無ければ null)。確定時にカーソルを組の間へ置く判定に使う */
+    fun trailingPair(text: String): String? =
+        if (text.length >= 2) text.takeLast(2).takeIf { isPair(it) } else null
 
     /**
-     * 読みに合う括弧の候補。括弧 1 字 → 同じ側 (開き・閉じ) の全種類 (打った字が先頭)、
+     * 読みに合う括弧の候補。括弧の組 → 全種類の組 (打った組が先頭)、括弧 1 字 → 同じ側 (開き・閉じ) の全種類 (打った字が先頭)、
      * かっこ → 全種類の組、かっこひらき・かっことじ → 開き・閉じの全種類。括弧でない読みは空
      */
     fun variants(reading: String): List<String> = when {
-        reading == "かっこ" -> ALL.map { it.first + it.second }
+        reading == "かっこ" -> PAIR_TEXTS
         reading == "かっこひらき" -> OPENS
         reading == "かっことじ" -> CLOSES
+        isPair(reading) -> listOf(reading) + PAIR_TEXTS.filter { it != reading }
         reading in OPENS -> listOf(reading) + OPENS.filter { it != reading }
         reading in CLOSES -> listOf(reading) + CLOSES.filter { it != reading }
         else -> marks(reading)
+    }
+
+    /**
+     * 変換対象全体に対する括弧候補。末尾が括弧の組なら、手前の読みを残したまま組だけを替えた候補を出す
+     * (左数字の括弧列を、かなを打った後で押した場合も、半角・全角・別の括弧を候補帯で選べる)。
+     * 先頭は打ったとおりの形なので、呼び出し側はそのまま先頭へ引き上げられる
+     */
+    fun candidatesFor(target: String): List<String> {
+        val pair = trailingPair(target) ?: return variants(target)
+        if (target.length == pair.length) return variants(target)
+        val prefix = target.dropLast(pair.length)
+        return variants(pair).map { prefix + it }
     }
 
     /**

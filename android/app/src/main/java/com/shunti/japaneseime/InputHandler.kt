@@ -1377,7 +1377,7 @@ class InputHandler(
             for (d in DateTimePredictor.predict(seg, now) + NumberFormatter.predict(seg)) addAt(d, true)
         }
         // 括弧は全種類 (文全体と同じ読みで引く)
-        val brackets = Brackets.variants(seg)
+        val brackets = Brackets.candidatesFor(seg)
         if (brackets.firstOrNull() == seg) {
             val rest = out.filter { it !in brackets }
             out.clear()
@@ -1712,12 +1712,15 @@ class InputHandler(
         pasteFrom = null        // 自分で入れた (アプリに頼んだ貼り付けが失敗して自分で入れたときも、ここで記録する)
         reclaimComposing()      // 確定は未確定の範囲を置き換える。範囲が無いと見えている字の後ろに足されてしまう
         composingShown = ""     // ここから先の字は確定済み (同じ字でも付け直さない)
-        // 開き括弧 (記号の欄の 1 字・かっこ の変換の組) は閉じと組で入れて、カーソルを中へ (HarmonyOS 版 組で。2026-10-14)
-        val close = if (raw || passwordField) null   // 伏せ字の欄では、勝手に足した閉じ括弧に気づけない
-            else Brackets.PAIRS[text] ?: if (text.length == 2 && Brackets.PAIRS[text.substring(0, 1)] == text.substring(1)) "" else null
-        if (close != null) {
-            val pair = if (close.isEmpty()) text else text + close
-            val open = if (close.isEmpty()) text.substring(0, 1) else text
+        // 末尾が括弧の組 (左数字の括弧列・候補で選んだ組・手前の字に組が付いた形) は、カーソルを組の間へ。
+        // ＜＞・<>・‘’ のように単体では組にしないものも、組で確定したときは間へ入れる。
+        // 開き括弧 1 字 (記号の欄・候補) は閉じと組で入れて、カーソルを中へ (HarmonyOS 版 組で。2026-10-14)
+        val trailingPair = if (raw) null else Brackets.trailingPair(text)
+        val close = if (raw || passwordField) null   // 伏せ字の欄では、勝手に足した閉じ括弧に気づけない (組で打った分は足していない)
+            else Brackets.PAIRS[text]
+        if (trailingPair != null || close != null) {
+            val pair = if (trailingPair != null) text else text + close
+            val open = if (trailingPair != null) text.dropLast(1) else text
             // 開きを入れてから閉じを「カーソルは閉じの前」で入れる。確定の直後に位置を読んで 1 字戻すと、確定の前の古い位置を
             // 返すアプリでカーソルが開き括弧の左へ行った (ユーザー 2026-11-26「たまに開き括弧の左側にカーソルがいく」)
             ic.beginBatchEdit()
@@ -1725,7 +1728,7 @@ class InputHandler(
             ic.commitText(pair.substring(open.length), 0)
             ic.endBatchEdit()
             cursor()?.let { pushHostOp(true, pair, it - open.length) }
-            if (!privateField) SentenceFlow.feed(pair.substring(0, 1))
+            if (!privateField) SentenceFlow.feed(open)
             return
         }
         ic.commitText(text, 1)
@@ -2004,9 +2007,9 @@ class InputHandler(
         for (d in DateTimePredictor.predict(target, Calendar.getInstance()) + NumberFormatter.predict(target)) {
             if (d !in cands) cands.add(insAt++, d)
         }
-        // 括弧は全種類を必ず出す (Brackets.kt)。括弧 1 字を打ったときは同じ側の全種類を先頭から (打った字が 1 位)、
+        // 括弧は全種類を必ず出す (Brackets.kt)。括弧の組・1 字を打ったときは全種類を先頭から (打った形が 1 位)、
         // かっこ などの読みでは全種類の組を 1 位の後ろに足す
-        val brackets = Brackets.variants(target)
+        val brackets = Brackets.candidatesFor(target)
         if (brackets.firstOrNull() == target) {
             cands = ArrayList(brackets + cands.filter { it !in brackets })
         } else {
@@ -2067,7 +2070,7 @@ class InputHandler(
             val moveDates = sg.any { it.first == 2 }
             // 単位の記号 (℃・%・° …) は文の中で使うので提案に回さない (HarmonyOS 版のエンジンと同じ、2026-10-14)
             val symbolic = { c: String -> c.any { it !in UNIT_MARKS } && c.none { it.isLetterOrDigit() } || (tables.EMOJI_MAP[target]?.contains(c) == true) || (tables.KAOMOJI_MAP[target]?.contains(c) == true) }
-            val moved = cands.filter { c -> c != target && (sg.any { it.second == c } || (moveDates && c in dates) || (symbolic(c) && target.any { it in 'ぁ'..'ゖ' })) }
+            val moved = cands.filter { c -> c != target && c !in brackets && (sg.any { it.second == c } || (moveDates && c in dates) || (symbolic(c) && target.any { it in 'ぁ'..'ゖ' })) }
             for (c in moved) if (sg.none { it.second == c }) sg.add(7 to c)
             val rest = cands.filter { it !in moved }
             if (rest.isNotEmpty()) cands = ArrayList(rest)

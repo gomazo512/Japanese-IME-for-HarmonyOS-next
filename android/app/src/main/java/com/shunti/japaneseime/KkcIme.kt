@@ -61,6 +61,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private var suggKey = ""
     private val suggShow = Runnable { showSuggestions() }
     private var scroll: HorizontalScrollView? = null
+    private var candStrip: LinearLayout? = null   // 候補の帯 + ⚙ (行数・行高で高さが変わる)
+    private var candGear: TextView? = null
     private var flick: KeyboardView? = null
     private var qwerty: QwertyKeyboardView? = null
     private var godan: GodanKeyboardView? = null
@@ -335,10 +337,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 true
             }
         }
+        val stripH = (settings.candidateRows * settings.candidateRowDp * dp).toInt()
         val strip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(sc, LinearLayout.LayoutParams(0, (44 * dp).toInt(), 1f))
-            addView(gear, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()))
+            addView(sc, LinearLayout.LayoutParams(0, stripH, 1f))
+            addView(gear, LinearLayout.LayoutParams((44 * dp).toInt(), stripH))
         }
         // 提案の行: 「提案」+ 札を横に (はみ出したら横に動かせる)。打ち間違いの直しは左寄せ、ほかは右寄せ
         val sRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -411,6 +414,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         adjustBar = adjBar
         bar = b
         scroll = sc
+        candStrip = strip
+        candGear = gear
         suggBox = sBox
         suggRow = sRow
         suggKey = ""
@@ -1167,6 +1172,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     private fun renderPendingConfirm(b: LinearLayout, p: UnknownWordLearner.PendingProposal) {
         val dp = resources.displayMetrics.density
+        b.orientation = LinearLayout.HORIZONTAL
+        applyCandidateBarHeight(1)
         b.removeAllViews()
         b.addView(TextView(this).apply {
             text = "新語追加"
@@ -1228,6 +1235,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     private fun renderPendingEdit(b: LinearLayout) {
         val dp = resources.displayMetrics.density
+        b.orientation = LinearLayout.HORIZONTAL
+        applyCandidateBarHeight(1)
         b.removeAllViews()
         b.addView(TextView(this).apply {
             text = "新語追加"
@@ -1257,6 +1266,14 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         addButton("追加", true) { input.confirmPendingInferredEdit() }
         suggBox?.visibility = View.GONE
         scroll?.scrollTo(0, 0)
+    }
+
+    /** 候補の帯の高さを行数×行高に合わせる (⚙も帯全体の高さに) */
+    private fun applyCandidateBarHeight(rows: Int) {
+        val dp = resources.displayMetrics.density
+        val h = (rows * settings.candidateRowDp * dp).toInt()
+        scroll?.layoutParams = LinearLayout.LayoutParams(0, h, 1f)
+        candGear?.layoutParams = LinearLayout.LayoutParams((44 * dp).toInt(), h)
     }
 
     override fun render() {
@@ -1377,6 +1394,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             var k = 0
             for (i in chips.indices) if (i !in suggAt) candAt[i] = k++
         }
+        val chipViews = ArrayList<TextView>()
         for ((i, c) in chips.withIndex()) {
             val candIndex = candAt[i]
             val surface = if (candIndex != null) input.candidates.getOrNull(candIndex) else null
@@ -1385,7 +1403,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 if (c.first == MIC_MARK) setCompoundDrawablesRelativeWithIntrinsicBounds(
                     getDrawable(R.drawable.ic_mic)?.mutate()?.apply { setTint(theme.getValue("accent")) }, null, null, null)
                 typeface = JpFont.get(context)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.candidateTextSp.toFloat())
                 setTextColor(theme.getValue(if (i == sel) "onAccent" else if (i == micAt) "accent" else "textPrimary"))
                 val isQuasi = surface != null && input.quasiCandidates.contains(surface)
                 if (isQuasi) {
@@ -1438,11 +1456,34 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                     }
                 }
             }
-            b.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (44 * dp).toInt()))
+            chipViews.add(tv)
+        }
+        // 行数・行高 (設定)。1行は現行どおり横スクロール、2〜3行は折り返して帯が高くなる。
+        // 提案チップも同じ帯に入る (提案別行と両立。合計の高さは行数×行高)
+        val rows = settings.candidateRows
+        val rowH = (settings.candidateRowDp * dp).toInt()
+        applyCandidateBarHeight(rows)
+        if (rows <= 1) {
+            b.orientation = LinearLayout.HORIZONTAL
+            for (tv in chipViews) b.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, rowH))
+        } else {
+            b.orientation = LinearLayout.VERTICAL
+            val avail = (scroll?.width?.takeIf { it > 0 }
+                ?: (resources.displayMetrics.widthPixels * effectiveWidth().widthPercent / 100 - (44 * dp).toInt()))
+                .coerceAtLeast((80 * dp).toInt())
+            val widths = chipViews.map { tv ->
+                (tv.paint.measureText(tv.text.toString()) + 24 * dp +
+                    if (tv.compoundDrawablesRelative.any { it != null }) 16 * dp else 0f).toInt()
+            }
+            for (rowIdx in CandidatePacking.pack(widths, avail, rows)) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for (i in rowIdx) row.addView(chipViews[i], LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, rowH))
+                b.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, rowH))
+            }
         }
         suggBox?.visibility = View.GONE   // 提案の行は使わない (候補の帯に入れた)
-        // 選んでいる候補が見えるように
-        if (sel >= 0) b.post { b.getChildAt(sel)?.let { scroll?.smoothScrollTo(maxOf(0, it.left - (40 * dp).toInt()), 0) } }
+        // 選んでいる候補が見えるように (1行のときだけ横スクロールで寄せる)
+        if (sel >= 0 && rows <= 1) b.post { b.getChildAt(sel)?.let { scroll?.smoothScrollTo(maxOf(0, it.left - (40 * dp).toInt()), 0) } }
         else scroll?.scrollTo(0, 0)
     }
 }

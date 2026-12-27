@@ -661,6 +661,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     // ---------------------------------------------------------------- クリップボード
     private var lastClip: String? = null
     private var lastClipStamp = 0L
+    private var lastMediaKey: String? = null   // 取り込み中・取り込み済みの画像等 (失敗したら外して次回開いたときに再試行)
 
     /**
      * 新しくコピーされた文を履歴に足し、候補の帯に貼り付けのチップを出す (読めるのは選ばれているキーボードのときだけ)。
@@ -675,10 +676,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if (clip.itemCount == 0) return
         val desc = clip.description
         val stamp = desc?.timestamp ?: 0L
-        val item = clip.getItemAt(0)
-        val uri = item.uri
+        val items = (0 until clip.itemCount).map { clip.getItemAt(it) }
         // 自分が貼り付けのために入れ直した写し: 履歴には足さない
-        if (uri != null && uri.authority == "$packageName.clips") {
+        if (items.any { it.uri?.authority == "$packageName.clips" }) {
             lastClipStamp = stamp
             return
         }
@@ -687,20 +687,32 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             if (stamp != lastClipStamp) { lastClipStamp = stamp; freshClip = null; render() }
             return
         }
-        // 画像・動画・ファイル: 写しを取ってから履歴と帯に出す (読む権限はクリップボードを読んだ今だけなので、すぐに)
-        val mime = desc?.takeIf { it.mimeTypeCount > 0 }?.getMimeType(0)
-        if (uri != null && uri.scheme == "content" && mime != null && !mime.startsWith("text/")) {
-            if (stamp == lastClipStamp && stamp != 0L) return
+        // 画像・動画・ファイル: 写しを取ってから履歴と帯に出す (読む権限はクリップボードを読んだ今だけなので、すぐに)。
+        // スクリーンショットのコピー等で先頭の項目・種類が文でも、後ろの画像項目を取りこぼさない
+        val declared = desc?.let { d -> (0 until d.mimeTypeCount).map { d.getMimeType(it) } } ?: emptyList()
+        val media = items.firstNotNullOfOrNull { item ->
+            val uri = item.uri?.takeIf { it.scheme == "content" } ?: return@firstNotNullOfOrNull null
+            val mime = ClipIntake.mediaMime(declared, runCatching { contentResolver.getType(uri) }.getOrNull())
+                ?: return@firstNotNullOfOrNull null
+            uri to mime
+        }
+        if (media != null) {
+            val (uri, mime) = media
+            val key = "$stamp|$uri"
+            if (key == lastMediaKey) return
+            lastMediaKey = key
             lastClipStamp = stamp
             clipWorker.execute {
                 val c = runCatching { clipStore.addMedia(contentResolver, uri, mime) }.getOrNull()
                 main.post {
                     if (c != null) freshClip = c
+                    else if (lastMediaKey == key) lastMediaKey = null   // 読めなかったら次回開いたときに再試行する
                     render()
                 }
             }
             return
         }
+        val item = items.firstOrNull { it.text != null || it.htmlText != null } ?: items[0]
         val t = runCatching { item.coerceToText(this)?.toString() }.getOrNull()
         if (t.isNullOrEmpty() || (t == lastClip && stamp == lastClipStamp)) return
         lastClip = t
@@ -1377,12 +1389,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 micAt = chips.size - 1
             }
             freshClip?.let { c ->
-                val preview = when (c.kind) {
-                    0 -> c.text.replace('\n', ' ').let { if (it.length > 14) it.take(14) + "…" else it }
-                    1 -> "画像"
-                    2 -> "動画"
-                    else -> c.name.ifEmpty { "ファイル" }.let { if (it.length > 14) it.take(14) + "…" else it }
-                }
+                val preview = if (c.kind == 0) {
+                    c.text.replace('\n', ' ').let { if (it.length > 14) it.take(14) + "…" else it }
+                } else ClipIntake.preview(c.kind, c.name)
                 chips.add(CLIP_PREFIX + preview to { pasteClip(c) })
             }
             for (v in input.latinVariantChips) chips.add(v to { input.commitLatinVariant(v) })

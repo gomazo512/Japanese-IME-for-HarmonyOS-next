@@ -192,7 +192,7 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
 
     private fun rowLabel(c: ClipStore.Clip): String = when (c.kind) {
         0 -> c.text.replace('\n', ' ')
-        1 -> "画像" + sizeText(c)
+        1 -> ClipIntake.preview(c.kind, c.name) + sizeText(c)
         2 -> "動画  " + dur(c.durMs) + sizeText(c)
         else -> c.name.ifEmpty { "ファイル" } + sizeText(c)
     }

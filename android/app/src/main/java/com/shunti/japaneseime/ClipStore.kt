@@ -73,7 +73,8 @@ class ClipStore private constructor(context: Context) {
         }
         val name = runCatching {
             cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull() ?: ""
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.let { Uri.decode(it) } ?: ""
         val id = now()
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: name.substringAfterLast('.', "bin").take(8)
         val f = File(dir, "$id.$ext")
@@ -232,6 +233,36 @@ class ClipStore private constructor(context: Context) {
             val r = px.toFloat() / m
             return Bitmap.createScaledBitmap(b, maxOf(1, (b.width * r).toInt()), maxOf(1, (b.height * r).toInt()), true)
         }
+    }
+}
+
+/**
+ * クリップボードの中身の見分け (純粋関数)。
+ * スクリーンショットをコピーしたときなど、説明の種類一覧の先頭が text/plain や text/uri-list で
+ * 画像が後ろにある形や、種類が空で URI からしか分からない形でも画像として取り込む。
+ */
+object ClipIntake {
+    /** 画像・動画・ファイルとして取り込む種類。文だけなら null */
+    fun mediaMime(declared: List<String>, resolved: String?): String? {
+        val all = (declared + listOfNotNull(resolved)).map { it.substringBefore(';').trim().lowercase() }
+        return all.firstOrNull { it.isNotEmpty() && !it.startsWith("text/") }
+    }
+
+    /** スクリーンショットらしい名前・ラベル・URI か (候補帯の表示用) */
+    fun isScreenshot(vararg hints: String?): Boolean = hints.any { hint ->
+        val s = hint?.lowercase() ?: return@any false
+        "screenshot" in s || "screen_shot" in s || "screen-shot" in s ||
+            "スクリーンショット" in s || "screenshots/" in s
+    }
+
+    /** 候補帯の貼り付けチップに出す短い名前 */
+    fun preview(kind: Int, name: String): String = when {
+        kind == 1 && isScreenshot(name) -> "スクリーンショット"
+        kind == 1 -> "画像"
+        kind == 2 -> "動画"
+        name.isEmpty() -> "ファイル"
+        name.length > 14 -> name.take(14) + "…"
+        else -> name
     }
 }
 

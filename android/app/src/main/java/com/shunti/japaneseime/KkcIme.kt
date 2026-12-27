@@ -78,7 +78,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private var previewHeight: Int? = null
     private var previewWidth: Int? = null
     private var previewGap: Int? = null
+    private var previewOneHandWidth: Int? = null
+    private var previewFloatWidth: Int? = null
     private var block: LinearLayout? = null   // 候補の帯 + キーボード (片手・フローティングで動かす塊)
+    private var sidePane: LinearLayout? = null   // 片手の空いた側 (幅調整で塊と一緒に動かす)
     private var theme: Map<String, Int> = emptyMap()
     private var navInset = 0   // 画面下のナビゲーションバーの高さ (最後に分かった値)
 
@@ -184,10 +187,13 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun widthPercent() = previewWidth ?: settings.widthPercentFor(screenClass())
     private fun offsetPercent() = settings.offsetPercentFor(screenClass())
     private fun gapPercent() = previewGap ?: settings.gapPercentFor(screenClass())
+    private fun oneHandWidthPercent() = previewOneHandWidth ?: settings.oneHandWidthPercentFor(screenClass())
+    private fun floatWidthPercent() = previewFloatWidth ?: settings.floatWidthPercentFor(screenClass())
 
     private fun sig() = listOf(
         settings.isDark(this), screenClass(), heightPercent(), settings.flickHints, widthPercent(), offsetPercent(), gapPercent(), settings.bottomExtraDp,
         settings.oneHanded, settings.floating, settings.splitKeyboard, resources.configuration.orientation, resources.configuration.screenWidthDp,
+        oneHandWidthPercent(), floatWidthPercent(),
     ).joinToString("/")
 
     /** いま出している画面の種類 (実効幅の判定用) */
@@ -210,11 +216,12 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun effectiveWidth() = SplitGeometry.effectiveWidth(
         currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
         widthPercent(), offsetPercent(), if (settings.floating) "off" else settings.oneHanded, settings.floating,
+        oneHandWidthPercent(), floatWidthPercent(),
     )
 
     /**
      * モード切替で実効幅が変わる (QWERTY・記号・絵文字は全幅、分割時は全幅) ため、表示のたびに塊の幅・左余白を当て直す。
-     * 片手・フローティング中は塊の置き方が別なので触らない。分割表示とグライドの有効・無効もここで合わせる
+     * 片手・フローティング中も幅調整のプレビューで塊の幅を当て直す。分割表示とグライドの有効・無効もここで合わせる
      */
     private fun applyEffectiveWidth() {
         val eff = effectiveWidth()
@@ -233,16 +240,34 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         qwerty?.split = eff.split && currentMode() == SplitGeometry.Mode.QWERTY
         qwerty?.glide = settings.glideEnabled && qwerty?.split != true
         updateAdjustBar()
-        if (settings.floating || settings.oneHanded != "off") return
         val b = block ?: return
         val screenW = resources.displayMetrics.widthPixels
         val w = screenW * eff.widthPercent / 100
-        val left = (screenW - w) * eff.offsetPercent / 100
         val lp = b.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (settings.floating) {
+            // 幅だけ当て直し、位置は保存位置へ寄せ直す (はみ出し防止)
+            if (lp.width != w) {
+                lp.width = w
+                b.layoutParams = lp
+                b.post { placeFloating() }
+            }
+            return
+        }
+        val left = (screenW - w) * eff.offsetPercent / 100
         if (lp.width != w || lp.leftMargin != left) {
             lp.width = w
             lp.leftMargin = left
             b.layoutParams = lp
+        }
+        // 片手の空いた側も塊の幅に合わせて動かす
+        sidePane?.let { pane ->
+            val plp = pane.layoutParams as? FrameLayout.LayoutParams ?: return@let
+            val paneLeft = if (settings.oneHanded == "left") w else 0
+            if (plp.width != screenW - w || plp.leftMargin != paneLeft) {
+                plp.width = screenW - w
+                plp.leftMargin = paneLeft
+                pane.layoutParams = plp
+            }
         }
     }
 
@@ -318,6 +343,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             visibility = suggHidden()
             addView(sScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
+        sidePane = null
         val adjBar = buildAdjustBar(dp)
         val blk = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -331,7 +357,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val r = FrameLayout(this)
         if (floating) {
             // 窓は画面いっぱいの高さにして中は透明。触れられるのはキーボードの所だけ (onComputeInsets)
-            val w = screenW * Settings.FLOAT_PERCENT / 100
+            val w = screenW * floatWidthPercent() / 100
             r.minimumHeight = resources.displayMetrics.heightPixels
             blk.elevation = 8 * dp
             r.addView(blk, FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -350,6 +376,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                     addView(sideButton("⇆") { toggleOneHanded(if (side == "left") "right" else "left") })
                     addView(sideButton("⤢") { toggleOneHanded(side) })
                 }
+                sidePane = pane
                 r.addView(pane, FrameLayout.LayoutParams(screenW - w, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                     leftMargin = if (side == "left") w else 0
                 })
@@ -734,8 +761,23 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     }
 
     override fun toggleSplit() {
-        settings.splitKeyboard = !settings.splitKeyboard
+        applySplitToggle()
         setInputView(onCreateInputView())   // メニューを開いたまま分割だけ切り替える
+    }
+
+    /**
+     * 分割ON/OFF。広い画面で片手・フローティングに抑えられているときは、それらを解除して分割を効かせる
+     * (「分割 ON」表示なのに効いていない状態で押したら、効くようにする)。
+     * 塊の置き方が変わる場合は作り直しが要るので true を返す。
+     */
+    private fun applySplitToggle(): Boolean {
+        val t = SizeAdjust.splitToggle(
+            settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating,
+        )
+        settings.splitKeyboard = t.splitKeyboard
+        if (t.clearOneHanded) settings.oneHanded = "off"
+        if (t.clearFloating) settings.floating = false
+        return t.rebuild
     }
 
     override fun openSizeAdjust() {
@@ -766,8 +808,12 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val splitBtn = btn(1f).apply {
             setOnClickListener {
                 tick()
-                settings.splitKeyboard = !settings.splitKeyboard
-                applyEffectiveWidth()
+                if (applySplitToggle()) {
+                    // 片手・フローティングを解除した: 塊の置き方が変わるので作り直す (調整バーは表示のまま)
+                    setInputView(onCreateInputView())
+                } else {
+                    applyEffectiveWidth()
+                }
                 viewSig = sig()
                 render()
             }
@@ -797,15 +843,20 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             }
             true
         }
-        // 幅: 分割時は中央幅 (ギャップ)、非分割時は幅%。全幅固定・片手・フローティング中は無効
+        // 幅: 分割時は中央幅 (ギャップ)、非分割時は幅%、片手中は片手幅、フローティング中はフローティング幅
         var wStartX = 0f; var wStartV = 100; var wKind = SizeAdjust.WidthHandle.WIDTH
         widthBtn.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     wKind = widthHandleKind()
                     wStartX = e.rawX
-                    wStartV = if (wKind == SizeAdjust.WidthHandle.CENTRAL) gapPercent() else widthPercent()
-                    if (wKind == SizeAdjust.WidthHandle.CENTRAL || wKind == SizeAdjust.WidthHandle.WIDTH) tick()
+                    wStartV = when (wKind) {
+                        SizeAdjust.WidthHandle.CENTRAL -> gapPercent()
+                        SizeAdjust.WidthHandle.ONE_HAND -> oneHandWidthPercent()
+                        SizeAdjust.WidthHandle.FLOATING -> floatWidthPercent()
+                        else -> widthPercent()
+                    }
+                    if (wKind != SizeAdjust.WidthHandle.DISABLED_FULL) tick()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val delta = (e.rawX - wStartX) / dp
@@ -818,6 +869,16 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                             previewWidth = SizeAdjust.dragValue(wStartV, delta, 4f, Settings.WIDTH_MIN, 100)
                             applyEffectiveWidth()
                         }
+                        SizeAdjust.WidthHandle.ONE_HAND -> {
+                            // 右寄せ片手は自由端が左にあるので、左へ引くと広くする
+                            val d = if (settings.oneHanded == "right") -delta else delta
+                            previewOneHandWidth = SizeAdjust.dragValue(wStartV, d, 4f, Settings.WIDTH_MIN, 100)
+                            applyEffectiveWidth()
+                        }
+                        SizeAdjust.WidthHandle.FLOATING -> {
+                            previewFloatWidth = SizeAdjust.dragValue(wStartV, delta, 4f, Settings.WIDTH_MIN, 100)
+                            applyEffectiveWidth()
+                        }
                         else -> {}
                     }
                     updateAdjustBar()
@@ -825,7 +886,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     previewGap?.let { settings.setGapPercent(screenClass(), it) }
                     previewWidth?.let { settings.setWidthPercent(screenClass(), it) }
-                    previewGap = null; previewWidth = null
+                    previewOneHandWidth?.let { settings.setOneHandWidthPercent(screenClass(), it) }
+                    previewFloatWidth?.let { settings.setFloatWidthPercent(screenClass(), it) }
+                    previewGap = null; previewWidth = null; previewOneHandWidth = null; previewFloatWidth = null
                     viewSig = sig()
                     updateAdjustBar()
                 }
@@ -869,7 +932,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         wb.text = when (kind) {
             SizeAdjust.WidthHandle.CENTRAL -> "◀ 中央幅 ${gapPercent()}% ▶"
             SizeAdjust.WidthHandle.WIDTH -> "◀ 幅 ${widthPercent()}% ▶"
-            SizeAdjust.WidthHandle.DISABLED_FIXED -> if (settings.floating) "全幅 (フローティング)" else "全幅 (片手)"
+            SizeAdjust.WidthHandle.ONE_HAND -> "◀ 片手幅 ${oneHandWidthPercent()}% ▶"
+            SizeAdjust.WidthHandle.FLOATING -> "◀ 幅 ${floatWidthPercent()}% ▶"
             SizeAdjust.WidthHandle.DISABLED_FULL -> "全幅 (" + when (currentMode()) {
                 SplitGeometry.Mode.QWERTY -> "QWERTY"
                 SplitGeometry.Mode.SYMBOL -> "記号"
@@ -878,7 +942,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 else -> "分割"
             } + ")"
         }
-        val enabled = kind == SizeAdjust.WidthHandle.CENTRAL || kind == SizeAdjust.WidthHandle.WIDTH
+        val enabled = kind != SizeAdjust.WidthHandle.DISABLED_FULL
         wb.setTextColor(theme.getValue(if (enabled) "textPrimary" else "textSecondary"))
     }
 

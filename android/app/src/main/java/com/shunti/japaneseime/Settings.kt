@@ -176,6 +176,18 @@ class Settings(context: Context) {
     fun gapPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("gapPercent", sc, GAP_DEFAULT).coerceIn(GAP_MIN, GAP_MAX)
     fun setGapPercent(sc: SizeAdjust.ScreenClass, v: Int) = putIntFor("gapPercent", sc, v.coerceIn(GAP_MIN, GAP_MAX))
 
+    /** 片手モードの幅 (60〜100%、既定80%)。画面別記憶 */
+    fun oneHandWidthPercentFor(sc: SizeAdjust.ScreenClass): Int =
+        intFor("oneHandWidthPercent", sc, ONE_HAND_PERCENT).coerceIn(WIDTH_MIN, 100)
+    fun setOneHandWidthPercent(sc: SizeAdjust.ScreenClass, v: Int) =
+        putIntFor("oneHandWidthPercent", sc, v.coerceIn(WIDTH_MIN, 100))
+
+    /** フローティングの幅 (60〜100%、既定72%)。画面別記憶 */
+    fun floatWidthPercentFor(sc: SizeAdjust.ScreenClass): Int =
+        intFor("floatWidthPercent", sc, FLOAT_PERCENT).coerceIn(WIDTH_MIN, 100)
+    fun setFloatWidthPercent(sc: SizeAdjust.ScreenClass, v: Int) =
+        putIntFor("floatWidthPercent", sc, v.coerceIn(WIDTH_MIN, 100))
+
     /** 片手モード: "off" / "left" / "right" */
     var oneHanded: String
         get() = p.getString("oneHanded", "off") ?: "off"
@@ -207,8 +219,8 @@ class Settings(context: Context) {
         const val HEIGHT_MIN = 80
         const val HEIGHT_MAX = 130
         const val WIDTH_MIN = 60
-        const val ONE_HAND_PERCENT = 80   // 片手モードの幅
-        const val FLOAT_PERCENT = 72      // フローティングの幅
+        const val ONE_HAND_PERCENT = 80   // 片手モードの幅の既定 (60〜100%で調整可)
+        const val FLOAT_PERCENT = 72      // フローティングの幅の既定 (60〜100%で調整可)
         const val GAP_MIN = 10            // 分割ギャップの下限 (%)
         const val GAP_MAX = 35            // 分割ギャップの上限 (%)
         const val GAP_DEFAULT = 20

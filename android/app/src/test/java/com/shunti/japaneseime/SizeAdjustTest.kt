@@ -37,9 +37,27 @@ class SizeAdjustTest {
         assertEquals(SizeAdjust.WidthHandle.WIDTH, h(SplitGeometry.Mode.GODAN))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.EMOJI))
-        // 片手・フローティング中は幅固定
-        assertEquals(SizeAdjust.WidthHandle.DISABLED_FIXED, h(SplitGeometry.Mode.FLICK, split = true, one = "left"))
-        assertEquals(SizeAdjust.WidthHandle.DISABLED_FIXED, h(SplitGeometry.Mode.FLICK, floating = true))
+        // 片手中は片手幅、フローティング中はフローティング幅 (モードによらず調整可)
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.FLICK, split = true, one = "left"))
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.QWERTY, one = "right"))
+        assertEquals(SizeAdjust.WidthHandle.FLOATING, h(SplitGeometry.Mode.FLICK, floating = true))
+        assertEquals(SizeAdjust.WidthHandle.FLOATING, h(SplitGeometry.Mode.SYMBOL, floating = true, one = "left"))
+    }
+
+    @Test fun splitToggleActivatesWhenSuppressed() {
+        // 広い画面・片手中・分割ON表示: 押すと片手を解除して分割を効かせる (設定はONのまま)
+        assertEquals(SizeAdjust.SplitToggle(true, true, false, true), SizeAdjust.splitToggle(true, 800, "right", false))
+        // 分割OFF・片手中でも、押せば片手解除＋分割ON
+        assertEquals(SizeAdjust.SplitToggle(true, true, false, true), SizeAdjust.splitToggle(false, 800, "left", false))
+        // フローティング中も同様
+        assertEquals(SizeAdjust.SplitToggle(true, false, true, true), SizeAdjust.splitToggle(true, 800, "off", true))
+        // 分割が効いているときに押せばOFF (作り直し不要)
+        assertEquals(SizeAdjust.SplitToggle(false, false, false, false), SizeAdjust.splitToggle(true, 800, "off", false))
+        // 通常時に押せばON
+        assertEquals(SizeAdjust.SplitToggle(true, false, false, false), SizeAdjust.splitToggle(false, 800, "off", false))
+        // 狭い画面では設定の反転のみで片手・フローティングは維持
+        assertEquals(SizeAdjust.SplitToggle(false, false, false, false), SizeAdjust.splitToggle(true, 400, "right", false))
+        assertEquals(SizeAdjust.SplitToggle(true, false, false, false), SizeAdjust.splitToggle(false, 400, "off", true))
     }
 
     @Test fun dragValueClamps() {

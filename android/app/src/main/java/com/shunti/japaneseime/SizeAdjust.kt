@@ -22,19 +22,39 @@ object SizeAdjust {
     fun resolve(specific: Float?, common: Float?, default: Float): Float = specific ?: common ?: default
 
     // ---------------------------------------------------------------- 調整バーのドラッグ
-    enum class WidthHandle { CENTRAL, WIDTH, DISABLED_FULL, DISABLED_FIXED }
+    enum class WidthHandle { CENTRAL, WIDTH, ONE_HAND, FLOATING, DISABLED_FULL }
 
     /**
-     * 幅ハンドルの意味。分割有効時のフリック/QWERTYは中央幅 (ギャップ)、
-     * 非分割の通常モードは幅%、QWERTY・記号・絵文字 (全幅固定) と分割画面の非分割モードは無効、
-     * 片手・フローティング中は幅固定のため無効。
+     * 幅ハンドルの意味。片手中は片手幅、フローティング中はフローティング幅 (どちらも60〜100%)、
+     * 分割有効時のフリック/QWERTYは中央幅 (ギャップ)、非分割の通常モードは幅%、
+     * QWERTY・記号・絵文字 (全幅固定) と分割画面の非分割モードは無効。
      */
     fun widthHandle(mode: SplitGeometry.Mode, splitEligible: Boolean, oneHanded: String, floating: Boolean): WidthHandle = when {
-        floating || oneHanded != "off" -> WidthHandle.DISABLED_FIXED
+        floating -> WidthHandle.FLOATING
+        oneHanded != "off" -> WidthHandle.ONE_HAND
         splitEligible && (mode == SplitGeometry.Mode.FLICK || mode == SplitGeometry.Mode.QWERTY) -> WidthHandle.CENTRAL
         splitEligible -> WidthHandle.DISABLED_FULL
         mode == SplitGeometry.Mode.QWERTY || mode == SplitGeometry.Mode.SYMBOL || mode == SplitGeometry.Mode.EMOJI -> WidthHandle.DISABLED_FULL
         else -> WidthHandle.WIDTH
+    }
+
+    /** 分割ボタンを押したときの遷移。rebuild は塊の置き方 (片手の空き側・フローティング窓) が変わるため作り直しが要る */
+    data class SplitToggle(val splitKeyboard: Boolean, val clearOneHanded: Boolean, val clearFloating: Boolean, val rebuild: Boolean)
+
+    /**
+     * 分割ON/OFFの切り替え。広い画面で片手・フローティングに分割が抑えられているときは、
+     * 単に設定を反転せず、片手・フローティングを解除して分割を実際に効かせる
+     * (表示は「分割 ON」なのに効いていない状態で押したら、効くようにするのが意図に沿う)。
+     * 分割が効いているときに押せばOFF、狭い画面では設定の反転のみ (片手・フローティングは維持)。
+     */
+    fun splitToggle(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean): SplitToggle {
+        val wide = screenWidthDp > SplitGeometry.SPLIT_MIN_WIDTH_DP
+        val suppressed = wide && (floating || oneHanded != "off")
+        return when {
+            suppressed -> SplitToggle(true, clearOneHanded = oneHanded != "off", clearFloating = floating, rebuild = true)
+            splitKeyboard -> SplitToggle(false, clearOneHanded = false, clearFloating = false, rebuild = false)
+            else -> SplitToggle(true, clearOneHanded = false, clearFloating = false, rebuild = false)
+        }
     }
 
     /** ドラッグ量 (dp) から値へ。perPercentDp = 1%動かすのに要るドラッグ量。範囲で丸める */

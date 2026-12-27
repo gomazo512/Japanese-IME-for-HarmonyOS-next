@@ -26,9 +26,11 @@ object SplitGeometry {
         offsetPercent: Int,
         oneHanded: String,
         floating: Boolean,
+        oneHandWidthPercent: Int = Settings.ONE_HAND_PERCENT,
+        floatWidthPercent: Int = Settings.FLOAT_PERCENT,
     ): EffectiveWidth {
-        if (floating) return EffectiveWidth(Settings.FLOAT_PERCENT, 50, false)
-        if (oneHanded != "off") return EffectiveWidth(Settings.ONE_HAND_PERCENT, if (oneHanded == "left") 0 else 100, false)
+        if (floating) return EffectiveWidth(floatWidthPercent.coerceIn(Settings.WIDTH_MIN, 100), 50, false)
+        if (oneHanded != "off") return EffectiveWidth(oneHandWidthPercent.coerceIn(Settings.WIDTH_MIN, 100), if (oneHanded == "left") 0 else 100, false)
         if (splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating)) {
             // 分割が効く画面では塊は全幅。左右に分けるのはフリックとQWERTYだけ (GODAN・パレット・メニュー・音声は全幅のまま)
             return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.QWERTY)

@@ -334,6 +334,7 @@ class KeyboardView(
             key.special == "case" -> {
                 // 直前に打った小文字を大文字に打ち直す
                 if (lastAlpha.isNotEmpty()) {
+                    h.latinWordDropLast()
                     h.handleBackspace()
                     h.handleKeyPress(lastAlpha.uppercase())   // 入力中なら読みに足す (確定すると入力中の字を置き換えてしまう)
                     lastAlpha = ""
@@ -349,7 +350,7 @@ class KeyboardView(
             }
             h.inputMode == InputHandler.InputMode.ALPHANUMERIC -> {
                 val s = key.at(d).let { if (it.length == 1 && it[0].isLetter()) it.lowercase() else it }
-                if (h.inputState == InputHandler.InputState.IDLE) h.insertText(s) else h.handleKeyPress(s)
+                if (h.inputState == InputHandler.InputState.IDLE) h.insertLatinFlick(s) else h.handleKeyPress(s)
                 lastAlpha = if (s.length == 1 && s[0] in 'a'..'z') s else ""
             }
             else -> h.handleDirectKana(key.at(d))

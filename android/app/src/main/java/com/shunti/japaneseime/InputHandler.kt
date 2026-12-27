@@ -282,6 +282,8 @@ class InputHandler(
     private var passwordField = false   // 伏せ字の欄。打った字のとおりに入れる (括弧を組にしない)
     private var typeNullField = false   // TYPE_NULL の欄 (未確定を持てない前提で左数字は直接確定)
     private var privateField = false    // パスワードの欄と、アプリが学習しないよう指定した欄。打った文を端末に残さない
+    private var mailOrUriField = false  // メール・URL欄 (英字候補を出さない)
+    private var latinWord = ""          // 英字入力で打った単語 (表記違い候補の置き換え対象。英字入力のときだけ追跡)
     private var fieldKind = 0           // 入力の種類 (class + variation)
 
     fun onInputStart(ei: EditorInfo?, restarting: Boolean) {
@@ -290,6 +292,10 @@ class InputHandler(
         passwordField = (cls == EditorInfo.TYPE_CLASS_TEXT && variation in PASSWORD_VARIATIONS) ||
             (cls == EditorInfo.TYPE_CLASS_NUMBER && variation == EditorInfo.TYPE_NUMBER_VARIATION_PASSWORD)
         typeNullField = cls == EditorInfo.TYPE_NULL
+        mailOrUriField = cls == EditorInfo.TYPE_CLASS_TEXT && variation in setOf(
+            EditorInfo.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            EditorInfo.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, EditorInfo.TYPE_TEXT_VARIATION_URI,
+        )
         privateField = passwordField || ((ei?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         val sameKind = (cls or variation) == fieldKind
         fieldKind = cls or variation
@@ -301,6 +307,7 @@ class InputHandler(
             host.post { checkAfterRestart(retry = true) }
             return
         }
+        latinWord = ""
         resetPendingInferred()
         SentenceFlow.reset()   // 別の欄に移った: 途中の節はつながらない
         if (restarting) host.ic?.finishComposingText()   // 種類だけ変わった欄でも、未確定の字は見えているまま残す
@@ -452,6 +459,7 @@ class InputHandler(
         if (direct && composingText.isEmpty()) {
             commitPending()
             insertText(kana)
+            if (inputMode == InputMode.ALPHANUMERIC) latinWord = LatinVariants.append(latinWord, kana)
             return
         }
         if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) commitTopCandidate()
@@ -469,7 +477,7 @@ class InputHandler(
      * (続けて打った字と一緒に変換・確定する。issue #88)、オフなら前と同じくすぐ確定する
      */
     fun handlePunctKey(p: String) {
-        if (inputState == InputState.IDLE && !settings.punctComposing) insertText(p) else handleDirectKana(p)
+        if (inputState == InputState.IDLE && !settings.punctComposing) { insertText(p); latinWord = "" } else handleDirectKana(p)
     }
 
     /** 入力を始めるとき: 文脈 (カーソルの左) を読み、確定の後の帯を消す */
@@ -495,6 +503,7 @@ class InputHandler(
             if (composingText.isEmpty()) {
                 commitPending()
                 insertText(key)
+                latinWord = LatinVariants.append(latinWord, key)
                 return
             }
             if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) commitTopCandidate()
@@ -596,6 +605,7 @@ class InputHandler(
         if (inputState == InputState.COMPOSING && flushRomaji()) updateCandidates()
         if (inputState == InputState.IDLE || composingText.isEmpty()) {
             val full = inputMode != InputMode.ALPHANUMERIC
+            latinWord = ""
             insertText(if (full) "　" else " ")
             if (full) endUnknownWordRun()
             return
@@ -624,6 +634,7 @@ class InputHandler(
         dismissPendingInferred()
         when (inputState) {
             InputState.IDLE -> {
+                if (latinWord.isNotEmpty()) latinWord = latinWord.dropLast(1)
                 deleteBeforeCursor()
                 if (!UnknownWordLearner.truncate()) UnknownWordLearner.abandonRun()
             }
@@ -673,6 +684,7 @@ class InputHandler(
             InputState.SELECTING, InputState.BUNSETSU -> commitTopCandidate()
             InputState.COMPOSING -> if (liveTop() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw(confirm = true)   // ライブ変換は見えている変換で確定
             InputState.IDLE -> {
+                latinWord = ""
                 if (pendingEditActive) {
                     confirmPendingInferredEdit()
                     return
@@ -871,6 +883,7 @@ class InputHandler(
     }
 
     fun commitCandidate(index: Int) {
+        latinWord = ""   // かな候補から確定した英字のあとには表記違いを出さない
         if (dropIfTaken()) return
         dismissPendingInferred()
         if (livePending && inputState == InputState.COMPOSING) {   // 待っている間の候補は前の読みの変換: 今の読みで変換し直して、その 1 位で
@@ -891,6 +904,7 @@ class InputHandler(
 
     /** いま選んでいる候補で確定 (候補が無ければかなのまま) */
     fun commitTopCandidate() {
+        latinWord = ""
         if (dropIfTaken()) return
         dismissPendingInferred()
         if (inputState == InputState.BUNSETSU) {
@@ -1055,6 +1069,7 @@ class InputHandler(
             if (gm == 1) {
                 val word = capWord(w, caps)
                 commitPending()
+                latinWord = ""
                 insertText("$word ")
                 showGlideAlts(GlideRep(word, r.readings.map { capWord(it, caps) }, " "))
                 return@glide
@@ -1068,6 +1083,7 @@ class InputHandler(
 
     /** 確定の後の帯の候補をタップ */
     fun commitPrediction(index: Int) {
+        latinWord = ""
         dismissPendingInferred()
         val gr = glideRep
         if (gr != null && predictions == gr.shown) {
@@ -1174,6 +1190,46 @@ class InputHandler(
         } else {
             moveCursor(KeyEvent.KEYCODE_DPAD_RIGHT)
         }
+    }
+
+    /** 英字フリックの直接入力 (表記違い候補の追跡つき) */
+    fun insertLatinFlick(s: String) {
+        insertText(s)
+        latinWord = LatinVariants.append(latinWord, s)
+    }
+
+    /** a/A キーで直前の小文字を大文字に打ち直す前の追跡調整 */
+    fun latinWordDropLast() {
+        if (latinWord.isNotEmpty()) latinWord = latinWord.dropLast(1)
+    }
+
+    /**
+     * 候補帯に出す英字の表記違い。英字入力のときだけ (かな候補から確定した英字のあとには出さない)。
+     * パスワード・TYPE_NULL・メール・URL欄と、学習しない欄では出さない。
+     * カーソルの前が追跡中の単語でなければ出さない (カーソル移動・書き換えでずれたとき)。
+     */
+    val latinVariantChips: List<String>
+        get() {
+            if (!settings.latinVariants || inputMode != InputMode.ALPHANUMERIC || inputState != InputState.IDLE) return emptyList()
+            if (privateField || !LatinVariants.allowedField(passwordField, typeNullField, mailOrUriField)) return emptyList()
+            if (latinWord.isEmpty()) return emptyList()
+            val before = host.ic?.getTextBeforeCursor(latinWord.length, 0)?.toString() ?: return emptyList()
+            if (before != latinWord) return emptyList()
+            return LatinVariants.variants(latinWord)
+        }
+
+    /** 表記違いを選んだ: 直前の単語を置き換える */
+    fun commitLatinVariant(variant: String) {
+        val ic = host.ic ?: return
+        if (latinWord.isEmpty()) return
+        if (ic.getTextBeforeCursor(latinWord.length, 0)?.toString() != latinWord) { latinWord = ""; host.render(); return }
+        ic.deleteSurroundingText(latinWord.length, 0)
+        cursor()?.let { pushHostOp(false, latinWord, it) }
+        insertText(variant, raw = true)
+        // 全角に替えたときは元の単語を追跡したままにして、ほかの形へも替えられるようにする
+        if (variant.all { it in 'a'..'z' || it in 'A'..'Z' }) latinWord = variant
+        predictions = emptyList()
+        host.render()
     }
 
     /** あA キー: 日本語 → 英字 (→ 数字パッド。設定でオンのとき) → 日本語 (HarmonyOS 版 cycleInputMode と同じ) */
@@ -1517,6 +1573,7 @@ class InputHandler(
     }
 
     fun cycleInputMode() {
+        latinWord = ""
         // 入力中の文字は確定しない (英字・数字も続けて足して一緒に変換する: ぱちんこ + CR、2000 + えん)
         // 左数字が有効な間は かな⇔英字 の2状態だけ (左に数字があるため数字パッドへ行かない)
         val current = when {
@@ -1543,6 +1600,7 @@ class InputHandler(
 
     /** 記号・絵文字の帯からの入力 */
     fun insertSymbol(sym: String) {
+        latinWord = ""
         dismissPendingInferred()
         commitTopCandidate()
         insertText(sym)

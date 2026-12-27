@@ -1383,6 +1383,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 }
                 chips.add(CLIP_PREFIX + preview to { pasteClip(c) })
             }
+            for (v in input.latinVariantChips) chips.add(v to { input.commitLatinVariant(v) })
             for ((i, s) in input.predictions.withIndex()) chips.add(s to { input.commitPrediction(i) })
             // 新しいコピーのチップが無いときも、帯の端にいつも「貼り付け」を置く (中身を読めない端末でも、ここから貼り付けられる)
             if (freshClip == null) chips.add(CLIP_PREFIX to { pasteFromClipboard() })

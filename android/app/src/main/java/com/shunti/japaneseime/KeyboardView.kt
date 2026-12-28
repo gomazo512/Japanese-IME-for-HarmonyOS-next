@@ -35,7 +35,7 @@ class KeyboardView(
     var rowH = 56 * dp
     var hints = true   // フリックの上下左右の小さい字を出すか (設定)
     var guide = true   // フリックガイド (十字ガイド) を出すか (設定)。KkcIme が決める
-    var guideAbove = true   // ガイドを Gboard 式 (角丸四角の十字→選択字の大きな角丸四角) でキーの上に出すか (設定)。KkcIme が決める
+    var guideAbove = true   // ガイドを選択字のキー同寸の角丸四角でキーの上に出すか (設定)。KkcIme が決める
     var split = false  // 分割表示 (8列+中央ギャップ)。KkcIme が画面幅と設定から決める
         set(v) { if (field != v) { field = v; invalidate() } }
     var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
@@ -247,10 +247,12 @@ class KeyboardView(
      * 通常の再描画 (フリック方向・ターン選択が変わるたびの invalidate) で追従する。
      * 上下の泡は候補帯・下余白へはみ出せるよう、親側でクリッピングを切ってある
      * (KkcIme の frame / block / root)。はみ出し量はウィンドウ内位置から求める。
-     * オン (キーの上) のときは Gboard 式で、押した直後は角丸四角のガイドの中に
-     * 十字を、文字を選んだら選択中の字 (ターン中は にゃ・のう 等) を大きな
-     * 角丸四角でキーの上に出す。ガイドはキーの形状で1.5倍の大きさとし、下端は一つ上のキーの
-     * 下端のラインに一致させる。配置はビュー内座標のまま上へずらす ([FlickGuide.placeAbove])。
+     * オン (キーの上) のときは、最初のキー押下でも文字を選んだ後でも同じ表示に
+     * 統一し、選択中の字 (押下直後は中央の字、ターン中は にゃ・のう 等) を
+     * キーと同じ大きさの角丸四角でキーの上に出す。下端は一つ上のキーの
+     * 下端のラインに一致させる。最上段でもキーと被らないよう、不足分の余白は
+     * KkcIme がキーボードの上に確保する。配置はビュー内座標のまま上へずらす
+     * ([FlickGuide.placeAbove])。
      * ポップアップは使わない (decor 基準配置に画面座標を渡していたため位置が
      * 下へずれてキーと同じ位置に見え、表示中の setContentView は無効で選択の
      * 変化も描き直されなかった。2026-12-28 実機報告)。
@@ -294,30 +296,21 @@ class KeyboardView(
         val cy = 4 * dp + r * rowH + rowH / 2
         val t = turn
         if (guideAbove) {
-            // Gboard 式: 押した直後 (根のまま) は角丸四角のガイドの中に十字、
-            // 文字を選んだら選択中の字を大きな角丸四角で出す。ターン中は複合字
-            // (にゃ・のう等) を出し、曲げる先は縁の印で出す
+            // 統一表示: 最初のキー押下でも選択後でも、選択中の字をキー同寸の
+            // 角丸四角で出す。ターン中は複合字 (にゃ・のう等) を出し、
+            // 曲げる先は縁の印で出す (押下直後の根でも斜めの印は出す)
             val g = if (t != null) {
                 val path = t.path()
-                if (path.size <= 1) {
-                    val root = path[0]
-                    val labels = mutableMapOf<Int, String?>(0 to root.label)
-                    for ((dir, child) in root.children) {
-                        if (child.style != GuideStyle.BUBBLE) continue
-                        val d = when (dir) {
-                            Dir8.W -> 1; Dir8.N -> 2; Dir8.E -> 3; Dir8.S -> 4; else -> continue
-                        }
-                        labels[d] = child.label
-                    }
-                    if (labels.size <= 1) return null
-                    FlickGuide.gboardCross(labels, cellW, cellH, rowH)
-                } else {
-                    val current = path.last()
-                    val marks = current.children.values
-                        .filter { it.style != GuideStyle.BUBBLE && it.guideAt != null }
-                        .map { it.mark to it.guideAt!! }
-                    FlickGuide.gboardSelected(current.label, marks, cellW, cellH, rowH)
+                val current = path.last()
+                val marks = current.children.values
+                    .filter { it.style != GuideStyle.BUBBLE && it.guideAt != null }
+                    .map { it.mark to it.guideAt!! }
+                if (path.size <= 1 &&
+                    current.children.values.none { it.style == GuideStyle.BUBBLE } && marks.isEmpty()
+                ) {
+                    return null   // フリック先も曲げる先も無いキーでは出さない
                 }
+                FlickGuide.gboardSelected(current.label, marks, cellW, cellH, rowH)
             } else {
                 val labels = mapOf(
                     0 to keyText(key, 0),
@@ -327,12 +320,9 @@ class KeyboardView(
                     4 to key.down?.let { keyText(key, 4) },
                 )
                 if (labels.values.count { it != null } <= 1) return null
-                val selected = if (flickDir == 0) null else labels[flickDir]
-                if (selected == null) {
-                    FlickGuide.gboardCross(labels, cellW, cellH, rowH)
-                } else {
-                    FlickGuide.gboardSelected(selected, emptyList(), cellW, cellH, rowH)
-                }
+                // 押下直後 (flickDir=0) とフリック先の無い向きでは中央の字を出す
+                val selected = labels[flickDir] ?: labels.getValue(0)!!
+                FlickGuide.gboardSelected(selected, emptyList(), cellW, cellH, rowH)
             }
             return GuideSpec(g.cells, cx, cy, cellH, g.offsetY)
         }
@@ -708,7 +698,7 @@ internal fun fitScale(keyW: Float, keyH: Float, refW: Float, refH: Float): Float
 
 /**
  * ガイドのセル描画: 選択はアクセント塗りつぶし、他は通常キー色＋枠線。印は丸。
- * Gboard 式 (十字・選択表示) は特殊キー色の角丸四角に通常文字色で描く。
+ * 上に出すガイドは特殊キー色のキー同寸の角丸四角に通常文字色で描く。
  */
 private fun drawGuideCells(
     canvas: Canvas,
@@ -726,14 +716,13 @@ private fun drawGuideCells(
     for (cell in placed) {
         rect.set(cell.cx - cell.w / 2, cell.cy - cell.h / 2, cell.cx + cell.w / 2, cell.cy + cell.h / 2)
         when (cell.kind) {
-            FlickGuide.Kind.PANEL, FlickGuide.Kind.BIG_PANEL -> {
-                val radius = minOf(12 * dp, cell.w / 4, cell.h / 4)   // キーの角丸 (8dp) の1.5倍
+            FlickGuide.Kind.BIG_PANEL -> {
+                val radius = 8 * dp   // キーと同じ角丸
                 keyPaint.color = theme.getValue("specialBg")
                 canvas.drawRoundRect(rect, radius, radius, keyPaint)
                 outline.color = theme.getValue("textSecondary")
                 canvas.drawRoundRect(rect, radius, radius, outline)
             }
-            FlickGuide.Kind.LABEL -> Unit   // ガイドの中の字だけ (背景なし)
             FlickGuide.Kind.MARK -> {
                 keyPaint.color = theme.getValue(if (cell.selected) "accent" else "keyBg")
                 canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, keyPaint)
@@ -751,13 +740,12 @@ private fun drawGuideCells(
         }
         if (cell.label.isEmpty()) continue
         // 字の大きさは Mozkey と同じくキー高さの 0.42 倍を上限に、セル高さの 0.62 倍まで。
-        // 印は直径の 0.625 倍。Gboard 式は中央・大きな角丸四角の字を大きく、中の
-        // 上下左右の字を小さくする。長い字 (にゅ等) はセル幅に収まるまで縮める
+        // 印は直径の 0.625 倍。上に出すガイドの字は大きくする。
+        // 長い字 (にゅ等) はセル幅に収まるまで縮める
         val p = if (cell.label.length > 1 && cell.kind != FlickGuide.Kind.BUBBLE &&
             cell.kind != FlickGuide.Kind.BIG_PANEL) small else big
         var size = when (cell.kind) {
             FlickGuide.Kind.MARK -> cell.w * 0.625f
-            FlickGuide.Kind.LABEL -> if (cell.selected) cellH * 0.5f else cellH * 0.34f
             FlickGuide.Kind.BIG_PANEL -> minOf(cellH * 0.62f, cell.w * 0.5f)
             else -> minOf(cellH * 0.42f, cell.h * 0.62f)
         }
@@ -770,8 +758,7 @@ private fun drawGuideCells(
         }
         p.color = theme.getValue(
             when {
-                cell.kind == FlickGuide.Kind.LABEL || cell.kind == FlickGuide.Kind.BIG_PANEL ->
-                    "textPrimary"
+                cell.kind == FlickGuide.Kind.BIG_PANEL -> "textPrimary"
                 cell.selected -> "onAccent"
                 else -> "textPrimary"
             },

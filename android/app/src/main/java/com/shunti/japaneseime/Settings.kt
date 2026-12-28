@@ -72,7 +72,7 @@ class Settings(context: Context) {
         get() = p.getBoolean("flickGuide", true)
         set(v) = p.edit().putBoolean("flickGuide", v).apply()
 
-    /** フリックガイドを Gboard 式 (押下直後は角丸四角の十字、選択後は大きな角丸四角) でキーの上に出す (既定オン) */
+    /** フリックガイドを選択字のキー同寸の角丸四角でキーの上に出す (押下直後も同じ表示。既定オン) */
     var flickGuideAbove: Boolean
         get() = p.getBoolean("flickGuideAbove", true)
         set(v) = p.edit().putBoolean("flickGuideAbove", v).apply()

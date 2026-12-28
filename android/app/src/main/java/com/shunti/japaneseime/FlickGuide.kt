@@ -7,14 +7,15 @@ package com.shunti.japaneseime
  * セルの中心間隔はキー配置のピッチそのものなので、隣のキーと重なる位置・間隔になる。
  * ターン中も十字は残り、選択中の泡が現在の選択 (例: にゅ) を表示し、
  * 曲げる先は泡の外側の小さいセル (ゃ ゅ ょ) と角の丸い印 (゛ ゜ 小・う・数字) で出す。
- * 「キーの上に出す」がオンのときは Gboard 式で、押した直後は角丸四角のガイドの
- * 中に十字 (中央＋上下左右) を出し、フリックで文字を選んだら選択中の字だけを
- * 大きな角丸四角でキーの上に出す ([gboardCross] / [gboardSelected])。
- * ガイドはキーの形状でキーの1.5倍の大きさとし、下端は一つ上のキーの
- * 下端のラインに一致させる (2026-12-28 和之さん要望)。
- * ターン中は選択中の複合字 (にゃ・のう等) を大きな角丸四角に出し、曲げる先は
- * 縁の小さい印で出す。配置は [placeAbove] で、ビュー内座標のまま上へずらし、
+ * 「キーの上に出す」がオンのときは、最初のキー押下でもフリックで選んだ後でも
+ * 同じ表示に統一し、選択中の字 (押下直後は中央の字、ターン中は にゃ・のう等の
+ * 複合字) を角丸四角でキーの上に出す ([gboardSelected])。曲げる先は縁の
+ * 小さい印で出す (2026-12-28 和之さん要望)。
+ * ガイドの大きさはキーと同じとし、下端は一つ上のキーの下端のラインに
+ * 一致させる。配置は [placeAbove] で、ビュー内座標のまま上へずらし、
  * 候補帯へはみ出せる範囲 (overflowTop) に収まるよう全体を寄せる。
+ * 最上段のキーでも他段と同様にキーと被らないよう、候補帯などの既存の
+ * 高さで足りない分は [aboveReserve] の余白をキーボードの上に確保する。
  * オフのときは Mozkey と同じく、キーボードのビュー内座標でそのまま描く
  * ([placeAtKey])。
  * どちらもポップアップを使わない。ポップアップは親ウィンドウの decor 基準で
@@ -33,55 +34,16 @@ object FlickGuide {
     private fun aboveOffsetY(guideH: Float, cellH: Float, pitchY: Float): Float =
         -pitchY + cellH / 2 - guideH / 2
 
-    /** ガイドの大きさはキーの1.5倍 */
-    private const val GUIDE_SCALE = 1.5f
-
-    /** Gboard 式ガイドのセル一式と、押したキー中心からの上へのずらし量 (px、負で上) */
+    /** ガイドのセル一式と、押したキー中心からの上へのずらし量 (px、負で上) */
     class Gboard(val cells: List<Cell>, val offsetY: Float)
 
     /**
-     * Gboard 式の押下直後表示: 角丸四角のガイド ([Kind.PANEL]) の中に十字の字を置く。
-     * 中央の字は大きく、上下左右の字は小さく内側に寄せる。
-     * 向きは 0 中央・1 左・2 上・3 右・4 下。無い向き (null) は字を出さない。
-     */
-    fun gboardCross(
-        labels: Map<Int, String?>,
-        cellW: Float,
-        cellH: Float,
-        pitchY: Float,
-    ): Gboard {
-        val guideW = cellW * GUIDE_SCALE
-        val guideH = cellH * GUIDE_SCALE
-        val armX = guideW * 0.32f
-        val armY = guideH * 0.30f
-        val cells = mutableListOf(
-            Cell("", 0f, 0f, guideW, guideH, selected = false, kind = Kind.PANEL),
-        )
-        for ((dir, label) in labels) {
-            if (label == null) continue
-            val (dx, dy) = when (dir) {
-                1 -> -armX to 0f
-                2 -> 0f to -armY
-                3 -> armX to 0f
-                4 -> 0f to armY
-                else -> 0f to 0f
-            }
-            cells.add(
-                Cell(
-                    label, dx, dy,
-                    if (dir == 0) guideW * 0.55f else guideW * 0.30f,
-                    if (dir == 0) cellH else cellH * 0.5f,
-                    selected = dir == 0, kind = Kind.LABEL,
-                ),
-            )
-        }
-        return Gboard(cells, aboveOffsetY(guideH, cellH, pitchY))
-    }
-
-    /**
-     * Gboard 式の選択表示: 選択中の字 ([label]、ターン中は にゃ・のう 等の複合字) を
-     * 大きな角丸四角 ([Kind.BIG_PANEL]) でキーの上に出す。ターンで曲げる先
-     * ([marks] は印の字と向き) は縁の小さい印で出す。
+     * 上に出すガイドの統一表示: 選択中の字 ([label]、押下直後は中央の字、
+     * ターン中は にゃ・のう 等の複合字) をキーと同じ大きさの角丸四角
+     * ([Kind.BIG_PANEL]) でキーの上に出す。ターンで曲げる先
+     * ([marks] は印の字と向き) は縁の小さい印で出す。印はガイドの外へ
+     * はみ出さないよう内側に寄せる (はみ出すと最上段で配置クランプが
+     * ガイド全体を下へ押し、キーと被るため)。
      */
     fun gboardSelected(
         label: String,
@@ -90,30 +52,41 @@ object FlickGuide {
         cellH: Float,
         pitchY: Float,
     ): Gboard {
-        val guideW = cellW * GUIDE_SCALE
-        val guideH = cellH * GUIDE_SCALE
         val cells = mutableListOf(
-            Cell(label, 0f, 0f, guideW, guideH, selected = true, kind = Kind.BIG_PANEL),
+            Cell(label, 0f, 0f, cellW, cellH, selected = true, kind = Kind.BIG_PANEL),
         )
         val markSize = cellH * 0.38f
         for ((mark, dir) in marks.distinct()) {
             cells.add(
                 Cell(
-                    mark, dir.dx * guideW / 2, dir.dy * guideH / 2,
+                    mark,
+                    dir.dx * (cellW - markSize) / 2, dir.dy * (cellH - markSize) / 2,
                     markSize, markSize, selected = false, kind = Kind.MARK,
                 ),
             )
         }
-        return Gboard(cells, aboveOffsetY(guideH, cellH, pitchY))
+        return Gboard(cells, aboveOffsetY(cellH, cellH, pitchY))
     }
+
+    /**
+     * 最上段のガイドを他段と同様にキーと被らせないために、キーボードの上に
+     * 追加で確保する余白 (px)。最上段キーの中心はビュー上端から
+     * 4dp + [rowH]/2、ガイドはキー同寸で中心が1段上 ([rowH] 上) なので、
+     * ガイドの上端はビュー上端から 7dp - [rowH] の位置に来る。つまり
+     * ビューの上へはみ出せる量が [rowH] - 7dp 必要で、候補帯など既存の
+     * 高さ [existingAbove] で足りない分が余白になる。
+     */
+    fun aboveReserve(rowH: Float, dp: Float, existingAbove: Float): Float =
+        (rowH - 7 * dp - existingAbove).coerceAtLeast(0f)
 
     /**
      * 「キーの上に出す」オン時の配置 (ビュー内座標)。[cells] の中心を押したキー
      * ([centerX], [centerY]) から [offsetY] (負で上) ずらして置き、外接矩形が
      * キーボード幅 [viewW] と、ビューの上へはみ出せる量 [overflowTop] (候補帯など)
      * の中に入るよう全体を寄せる。形は崩さない (縮めない)。
-     * 最上段のキーでは上端が候補帯の上端で止まるため、下端のラインは
-     * 一つ上のキー位置まで届かず下へ寄る (描ける範囲の上限)。
+     * 最上段のキーでも下端のラインが一つ上のキー位置に来るよう、
+     * [overflowTop] は [aboveReserve] の余白で不足分を補っておく。
+     * 補えない場合 (余白を確保しない構成) は上端で止まり下へ寄る。
      */
     fun placeAbove(
         cells: List<Cell>,
@@ -148,13 +121,7 @@ object FlickGuide {
         /** 角／辺の丸い印 (゛ ゜ 小・う・数字)。直径はキー高さの 0.35 倍 */
         MARK,
 
-        /** Gboard 式ガイドの角丸四角そのもの (字は [LABEL] で重ねる) */
-        PANEL,
-
-        /** Gboard 式ガイドの中の字 (背景なし。選択中＝中央の字は大きく描く) */
-        LABEL,
-
-        /** Gboard 式の選択表示の大きな角丸四角 (選択中の字を中に入れる) */
+        /** 上に出すガイドのキー同寸の角丸四角 (選択中の字を中に入れる) */
         BIG_PANEL,
     }
 

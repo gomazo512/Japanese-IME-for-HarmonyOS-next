@@ -43,14 +43,14 @@ class FlickGuideTest {
     fun placeAboveClampsIntoKeyboardWidthAndOverflowTop() {
         // 左上端のキー: ガイドがキーボード幅と候補帯 (overflowTop) の中に入るよう
         // 全体が右下へ寄る。形は崩れない
-        val g = FlickGuide.gboardCross(labels, 94f, 74f, 80f)
+        val g = FlickGuide.gboardSelected("あ", emptyList(), 94f, 74f, 80f)
         val placed = FlickGuide.placeAbove(g.cells, 60f, 44f, g.offsetY, 500f, 60f)
         assertTrue(placed.all { it.cx - it.w / 2 >= -0.01f })
         assertTrue(placed.all { it.cx + it.w / 2 <= 500.01f })
         assertTrue(placed.all { it.cy - it.h / 2 >= -60.01f })
-        val disc = placed.single { it.kind == FlickGuide.Kind.PANEL }
-        assertEquals(94f * 1.5f, disc.w, 0.01f)   // キーの1.5倍
-        assertEquals(74f * 1.5f, disc.h, 0.01f)
+        val disc = placed.single { it.kind == FlickGuide.Kind.BIG_PANEL }
+        assertEquals(94f, disc.w, 0.01f)   // キーと同じ大きさ
+        assertEquals(74f, disc.h, 0.01f)
         // クランプされてもガイドの中心は押したキー (cy=44) より上に残る
         assertTrue(disc.cy < 44f)
         // 右端のキーでも幅の中へ寄る
@@ -60,81 +60,52 @@ class FlickGuideTest {
     }
 
     @Test
-    fun gboardCrossIsPanelWithCrossLabelsAboveKey() {
-        // Gboard 式の押下直後: 角丸四角のガイドの中に十字 (中央な、上下左右ぬにねの)。
-        // ガイドの下端は一つ上のキーの下端 (300-80+37=257) に一致する
-        val na = mapOf(0 to "な", 1 to "に", 2 to "ぬ", 3 to "ね", 4 to "の")
-        val g = FlickGuide.gboardCross(na, 94f, 74f, 80f)
-        assertEquals(-80f + 37f - 74f * 1.5f / 2, g.offsetY, 0.01f)
-        val placed = FlickGuide.placeAbove(g.cells, 300f, 300f, g.offsetY, 1000f, 1000f)
-        val disc = placed.single { it.kind == FlickGuide.Kind.PANEL }
-        assertEquals(300f, disc.cx, 0.01f)
-        assertEquals(257f, disc.cy + disc.h / 2, 0.01f)
-        assertEquals(94f * 1.5f, disc.w, 0.01f)   // キーの形状で1.5倍
-        assertEquals(74f * 1.5f, disc.h, 0.01f)
-        val byLabel = placed.filter { it.kind == FlickGuide.Kind.LABEL }.associateBy { it.label }
-        assertEquals(setOf("な", "に", "ぬ", "ね", "の"), byLabel.keys)
-        assertEquals(disc.cx, byLabel.getValue("な").cx, 0.01f)
-        assertEquals(disc.cy, byLabel.getValue("な").cy, 0.01f)
-        assertTrue(byLabel.getValue("な").selected)
-        // 上下左右はガイドの内側に寄り、中央より小さいセル
-        assertTrue(byLabel.getValue("ぬ").cy < disc.cy)
-        assertTrue(byLabel.getValue("の").cy > disc.cy)
-        assertTrue(byLabel.getValue("に").cx < disc.cx)
-        assertTrue(byLabel.getValue("ね").cx > disc.cx)
-        for (label in listOf("に", "ぬ", "ね", "の")) {
-            val c = byLabel.getValue(label)
-            assertTrue(kotlin.math.abs(c.cx - disc.cx) < disc.w / 2)
-            assertTrue(kotlin.math.abs(c.cy - disc.cy) < disc.h / 2)
-            assertTrue(!c.selected)
+    fun gboardSelectedIsKeySizedPanelAboveKey() {
+        // 統一表示: 押下直後の中央の字 (な) も選択後の字 (の) も、キーと同じ
+        // 大きさの角丸四角だけがキーの上に出る。下端は一つ上のキーの下端
+        // (300-80+37=257) に一致する
+        for (label in listOf("な", "の")) {
+            val g = FlickGuide.gboardSelected(label, emptyList(), 94f, 74f, 80f)
+            assertEquals(-80f, g.offsetY, 0.01f)
+            assertEquals(1, g.cells.size)
+            val big = FlickGuide.placeAbove(g.cells, 300f, 300f, g.offsetY, 1000f, 1000f).single()
+            assertEquals(FlickGuide.Kind.BIG_PANEL, big.kind)
+            assertEquals(label, big.label)
+            assertTrue(big.selected)
+            assertEquals(300f, big.cx, 0.01f)
+            assertEquals(94f, big.w, 0.01f)   // キーと同じ大きさ
+            assertEquals(74f, big.h, 0.01f)
+            assertEquals(257f, big.cy + big.h / 2, 0.01f)
+            // 押したキーの上端 (300-37=263) とは被らない
+            assertTrue(big.cy + big.h / 2 < 263f)
         }
-        assertTrue(byLabel.getValue("な").w > byLabel.getValue("ね").w)
-    }
-
-    @Test
-    fun gboardSelectedIsBigPanelAboveKey() {
-        // Gboard 式の選択表示: のを選んだら「の」の大きな角丸四角だけがキーの上に出る
-        val g = FlickGuide.gboardSelected("の", emptyList(), 94f, 74f, 80f)
-        assertEquals(-80f + 37f - 74f * 1.5f / 2, g.offsetY, 0.01f)
-        assertEquals(1, g.cells.size)
-        val placed = FlickGuide.placeAbove(g.cells, 300f, 300f, g.offsetY, 1000f, 1000f)
-        val big = placed.single()
-        assertEquals(FlickGuide.Kind.BIG_PANEL, big.kind)
-        assertEquals("の", big.label)
-        assertTrue(big.selected)
-        assertEquals(300f, big.cx, 0.01f)
-        assertEquals(94f * 1.5f, big.w, 0.01f)   // キーの形状で1.5倍
-        assertEquals(74f * 1.5f, big.h, 0.01f)
-        // 下端は一つ上のキーの下端 (300-80+37=257) に一致し、十字表示と同じライン
-        assertEquals(257f, big.cy + big.h / 2, 0.01f)
     }
 
     @Test
     fun gboardSelectedShowsTurnCompositeWithMarks() {
-        // ターン中は複合字 (にゃ・のう) を大きな角丸四角に出し、曲げる先は縁の印で出す
+        // ターン中は複合字 (にゃ・のう) をキー同寸の角丸四角に出し、曲げる先は縁の印で出す
         val nya = FlickGuide.gboardSelected(
-            "にゃ", listOf("う" to Dir8.E, "う" to Dir8.E), 94f, 74f, 80f,
+            "にゃ", listOf("う" to Dir8.E, "う" to Dir8.E, "゛" to Dir8.NE), 94f, 74f, 80f,
         )
         val placed = FlickGuide.placeAbove(nya.cells, 300f, 300f, nya.offsetY, 1000f, 1000f)
         assertEquals("にゃ", placed.single { it.kind == FlickGuide.Kind.BIG_PANEL }.label)
         // 同じ印は重複しない
         val marks = placed.filter { it.kind == FlickGuide.Kind.MARK }
-        assertEquals(1, marks.size)
-        assertEquals("う", marks.single().label)
-        // 印はガイドの右の縁に付く
+        assertEquals(2, marks.size)
+        // 印はガイドの縁の内側に付き、ガイドの外へはみ出さない
+        // (はみ出すと最上段で配置クランプがガイドを下へ押し、キーと被る)
         val big = placed.single { it.kind == FlickGuide.Kind.BIG_PANEL }
-        assertEquals(big.cx + big.w / 2, marks.single().cx, 0.01f)
-        assertEquals(big.cy, marks.single().cy, 0.01f)
+        val u = marks.single { it.label == "う" }
+        assertEquals(big.cx + big.w / 2 - u.w / 2, u.cx, 0.01f)
+        assertEquals(big.cy, u.cy, 0.01f)
+        for (m in marks) {
+            assertTrue(m.cx - m.w / 2 >= big.cx - big.w / 2 - 0.01f)
+            assertTrue(m.cx + m.w / 2 <= big.cx + big.w / 2 + 0.01f)
+            assertTrue(m.cy - m.h / 2 >= big.cy - big.h / 2 - 0.01f)
+            assertTrue(m.cy + m.h / 2 <= big.cy + big.h / 2 + 0.01f)
+        }
         val nou = FlickGuide.gboardSelected("のう", emptyList(), 94f, 74f, 80f)
         assertEquals("のう", nou.cells.single().label)
-        // 押下直後の十字と選択後の大きな角丸四角は別表示 (ビュー内描画で
-        // フリックのたびに描き直されるので、そのまま切り替わる)
-        val cross = FlickGuide.gboardCross(
-            mapOf(0 to "な", 1 to "に", 2 to "ぬ", 3 to "ね", 4 to "の"), 94f, 74f, 80f,
-        )
-        val crossPlaced = FlickGuide.placeAbove(cross.cells, 300f, 300f, cross.offsetY, 1000f, 1000f)
-        assertTrue(crossPlaced.any { it.kind == FlickGuide.Kind.PANEL })
-        assertTrue(placed.none { it.kind == FlickGuide.Kind.PANEL })
     }
 
     @Test
@@ -220,23 +191,33 @@ class FlickGuideTest {
     }
 
     @Test
-    fun placeAboveTopRowKeyStaysAboveKey() {
-        // 最上段のキー (cy=44) ではガイドが描ける範囲 (overflowTop=90) を
-        // 超えるため上端で止まり、下端ラインは一つ上のキー位置まで届かないが、
-        // 中心はキーより上に残る (キーと同じ位置にならない)
-        val na = mapOf(0 to "な", 1 to "に", 2 to "ぬ", 3 to "ね", 4 to "の")
-        val g = FlickGuide.gboardCross(na, 94f, 74f, 80f)
-        val placed = FlickGuide.placeAbove(g.cells, 250f, 44f, g.offsetY, 500f, 90f)
-        val disc = placed.single { it.kind == FlickGuide.Kind.PANEL }
-        assertEquals(-90f, disc.cy - disc.h / 2, 0.01f)
-        assertTrue(disc.cy < 44f)
-        // 2段目のキー (cy=124) では選択表示の下端が一つ上のキーの下端
-        // (124-80+37=81) に一致する
-        val sel = FlickGuide.gboardSelected("の", emptyList(), 94f, 74f, 80f)
-        val big = FlickGuide.placeAbove(sel.cells, 250f, 124f, sel.offsetY, 500f, 78f).single()
-        assertEquals(81f, big.cy + big.h / 2, 0.01f)
-        // はみ出し先が足りなければ上端で止まるが、中心はキーより上に残る
-        val clamped = FlickGuide.placeAbove(sel.cells, 250f, 44f, sel.offsetY, 500f, 40f).single()
+    fun placeAboveTopRowKeyDoesNotOverlapKeyWithReserve() {
+        // 最上段のキー (段高80、cy=4+40=44、キー上端=44-37=7) でも他段と同様に
+        // ガイドがキーと被らない。必要なはみ出し量は段高-7=73 で、候補帯44だけ
+        // では29足りないため aboveReserve の余白で補う
+        assertEquals(29f, FlickGuide.aboveReserve(80f, 1f, 44f), 0.01f)
+        assertEquals(0f, FlickGuide.aboveReserve(80f, 1f, 73f), 0.01f)
+        assertEquals(0f, FlickGuide.aboveReserve(80f, 1f, 100f), 0.01f)
+        // 既定値の目安: 段高67dp、候補帯44dp なら余白は16dp
+        assertEquals(16f, FlickGuide.aboveReserve(67f, 1f, 44f), 0.01f)
+        val overflowTop = 44f + FlickGuide.aboveReserve(80f, 1f, 44f)
+        val sel = FlickGuide.gboardSelected(
+            "か", listOf("゛" to Dir8.NE, "゜" to Dir8.NW), 94f, 74f, 80f,
+        )
+        val placed = FlickGuide.placeAbove(sel.cells, 250f, 44f, sel.offsetY, 500f, overflowTop)
+        val big = placed.single { it.kind == FlickGuide.Kind.BIG_PANEL }
+        // 下端は一つ上のキーの下端 (44-80+37=1) に一致し、キー上端7と被らない。
+        // 上の印があってもガイドは下へ寄らない
+        assertEquals(1f, big.cy + big.h / 2, 0.01f)
+        assertTrue(big.cy + big.h / 2 < 7f)
+        assertEquals(-73f, big.cy - big.h / 2, 0.01f)
+        // 2段目のキー (cy=124) でも下端が一つ上のキーの下端 (124-80+37=81) に一致する
+        val second = FlickGuide.placeAbove(sel.cells, 250f, 124f, sel.offsetY, 500f, overflowTop)
+            .single { it.kind == FlickGuide.Kind.BIG_PANEL }
+        assertEquals(81f, second.cy + second.h / 2, 0.01f)
+        // 余白を確保しない構成では上端で止まるが、中心はキーより上に残る
+        val clamped = FlickGuide.placeAbove(sel.cells, 250f, 44f, sel.offsetY, 500f, 40f)
+            .single { it.kind == FlickGuide.Kind.BIG_PANEL }
         assertEquals(-40f, clamped.cy - clamped.h / 2, 0.01f)
         assertTrue(clamped.cy < 44f)
     }

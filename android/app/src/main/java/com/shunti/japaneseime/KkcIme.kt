@@ -278,6 +278,21 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         }
     }
 
+    /**
+     * 上に出すガイド用にキーボードの上へ確保する余白の高さ (px)。
+     * 最上段のキーでもガイドがキーと被らないよう、候補帯など既存の高さで
+     * 足りない分を空ける ([FlickGuide.aboveReserve])。調整バーと、提案を
+     * 分けて出さないときの提案行は出入りするので既存の高さに数えない
+     * (出ている間は余白が余るだけ)。ガイドを使わない設定では0。
+     */
+    private fun guideReserveHeight(rowH: Float, dp: Float): Int {
+        if (!settings.flickGuide || !settings.flickGuideAbove) return 0
+        val existing = (if (settings.floating) 20 * dp else 0f) +
+            (if (settings.separateSuggest) 34 * dp else 0f) +
+            settings.candidateRows * settings.candidateRowDp * dp
+        return Math.ceil(FlickGuide.aboveReserve(rowH, dp, existing).toDouble()).toInt()
+    }
+
     override fun onCreateInputView(): View {
         val dp = resources.displayMetrics.density
         val screenW = resources.displayMetrics.widthPixels
@@ -376,6 +391,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             clipToPadding = false
             setBackgroundColor(theme.getValue("panelBg"))
             if (floating) addView(DragHandle(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (20 * dp).toInt()))
+            // 最上段のガイドがキーと被らないための余白 (不足分だけ。guideReserveHeight)
+            addView(
+                View(this@KkcIme).apply { tag = "guideReserve" },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, guideReserveHeight(rowH, dp)),
+            )
             addView(adjBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (42 * dp).toInt()))
             addView(sBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (34 * dp).toInt()))
             addView(strip)
@@ -1065,6 +1085,14 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val rowH = (if (landscape) 53 else 67) * dp * scale
         val kbH = rowH * 4 + 8 * dp
         flick?.rowH = rowH
+        // 段高が変わると最上段ガイド用の余白も変わるので追従させる
+        block?.findViewWithTag<View>("guideReserve")?.let {
+            val h = guideReserveHeight(rowH, dp)
+            if (it.layoutParams.height != h) {
+                it.layoutParams.height = h
+                it.requestLayout()
+            }
+        }
         qwerty?.totalH = kbH; godan?.totalH = kbH; palette?.totalH = kbH; menu?.totalH = kbH; voicePanel?.totalH = kbH
         for (v in listOf(flick, qwerty, godan, palette, menu, voicePanel)) { v?.requestLayout(); v?.invalidate() }
         block?.requestLayout()

@@ -130,6 +130,9 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      */
     private var tapAnchor: List<Segment>? = null
 
+    /** When the finger came back into the tap box (for [CENTER_DWELL_MS]). */
+    private var tapSince = 0L
+
     /**
      * The stack just before an undo from a corner with a place "う" (ご ぐ ぽ ぷ). The
      * way from ぐ / ぽ over to the place of "う" crosses where the turn happened (and
@@ -155,6 +158,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         stack.clear()
         events.clear()
         tapAnchor = null
+        tapSince = 0L
         passAnchor = null
         parentAnchor = null
         stack.add(Segment(root, null, x, y, x, y, cooling = false))
@@ -338,7 +342,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         val anchor = hasPlaces(seg.node, firstDir)
         if (anchor) {
             if (inTapBox(dx, dy)) {
-                toTap()
+                toTap(time)
                 return
             }
             val cell = placeAt(seg.node, firstDir, dx, dy)
@@ -465,7 +469,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         if (inTapBox(dx, dy)) {
             // Not recorded, as coming back to the tap is not with the plain rules.
             stack.removeAt(stack.lastIndex)
-            toTap()
+            toTap(time)
             return
         }
         val here = placeAt(parent.node, firstDir, dx, dy, hold = dir)
@@ -529,13 +533,18 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         }
         val cell = placeAt(saved.last().node, firstDir, dx, dy)
         if (cell != null) {
-            // 中央 (タップ) へ戻ってから第一方向と直交する向きへ出たときは、拗音セルではなく
+            // 中央 (タップ) へ戻ってから別の向きへ出たときは、拗音セルではなく
             // その向きの通常フリック先へ再照準する (な→に→な→ぬ で にゅ にならない。
-            // ガイドの泡もその向きは ぬ を指している)。拗音は中央へ戻らずに曲げれば従来どおり届く。
-            // 反対向きへ抜ける ゃ (き→か→け の経路で きゃ) と、場所で選ぶ印 (う・数字) は従来どおり
+            // ガイドの泡もその向きは通常フリック先を指している)。拗音は中央へ
+            // 戻らずに曲げれば従来どおり届く。反対向きへ抜ける ゃ (な→に→ね の
+            // 経路で にゃ) はその動き自体が入力方法なので、中央を素早く通り抜けた
+            // ときだけ拗音にし、中央に留まってから反対へ出たら通常フリック先へ
+            // 再照準する (な→に→な→ね。2026-12-28 実機報告: 水平だけ追従しない)。
+            // 場所で選ぶ印 (う・数字) は従来どおり
             val child = saved.last().node.children[cell]
-            if (child?.style == GuideStyle.CELL && angleDiff(q.angle, firstDir.angle) == 90f &&
-                root.children.containsKey(q)
+            val reverse = angleDiff(q.angle, firstDir.angle) >= REVERSE_DEG
+            if (child?.style == GuideStyle.CELL && root.children.containsKey(q) &&
+                (!reverse || time - tapSince >= CENTER_DWELL_MS)
             ) return false
             record(time) // rolled back, this is the tap again
             stack.clear()
@@ -582,7 +591,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         stack.clear()
         stack.addAll(saved)
         if (inTapBox(dx, dy)) {
-            toTap() // not recorded, as coming back to the tap is not
+            toTap(time) // not recorded, as coming back to the tap is not
             return true
         }
         record(time) // rolled back, this is the parent again
@@ -629,8 +638,9 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
     }
 
     /** Selects the tap, remembering the current stack for [stepFromTap]. */
-    private fun toTap() {
+    private fun toTap(time: Long) {
         tapAnchor = ArrayList(stack)
+        tapSince = time
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
     }
 
@@ -845,6 +855,14 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
         /** Turns decided this shortly before the finger lifts are ignored. */
         const val RELEASE_IGNORE_MS = 40L
+
+        /**
+         * Staying in the tap box at least this long after coming back to the center
+         * makes leaving in the opposite direction a re-aim to that plain flick
+         * target (な→に→な→ね); passing through faster is the ゃ cell (にゃ),
+         * whose gesture is the left-to-right swipe itself.
+         */
+        const val CENTER_DWELL_MS = 120L
 
         /** Movements shorter than this are tremor, in dp. */
         const val NOISE_DP = 1.5f

@@ -42,6 +42,20 @@ class TurnFlickTest {
             return this
         }
 
+        /** 速い動き (8px/8ms)。中央を素早く通り抜ける ゃ の経路用 */
+        fun toFast(tx: Float, ty: Float): Stroke {
+            val steps = ceil(hypot(tx - x, ty - y) / 8f).toInt().coerceAtLeast(1)
+            val sx = x
+            val sy = y
+            for (i in 1..steps) {
+                time += 8
+                engine.move(sx + (tx - sx) * i / steps, sy + (ty - sy) * i / steps, time)
+            }
+            x = tx
+            y = ty
+            return this
+        }
+
         fun label(): String = engine.node.label
 
         fun up(afterMs: Long = 100): String = engine.release(time + afterMs).output
@@ -75,21 +89,36 @@ class TurnFlickTest {
     }
 
     @Test fun youonAndLongVowel() {
-        // き の右セル = ゃ、下セル = ょ、上セル = ゅ、その先で「う」
-        assertEquals("きゃ", Stroke("かきくけこ").to(-32f, 0f).to(0f, 0f).to(32f, 0f).up())
+        // き の右セル = ゃ、下セル = ょ、上セル = ゅ、その先で「う」。
+        // ゃ は中央を素早く通り抜けて右へ抜ける (中央に留まると通常フリック先へ再照準)
+        assertEquals("きゃ", Stroke("かきくけこ").to(-32f, 0f).toFast(32f, 0f).up())
+        assertEquals("にゃ", Stroke("なにぬねの").to(-32f, 0f).toFast(32f, 0f).up())
         // 中央へ戻らずに曲げれば拗音に届く (に から斜め上)
         assertEquals("にゅ", Stroke("なにぬねの").to(-32f, 0f).to(-16f, -40f).up())
         assertEquals("にょ", Stroke("なにぬねの").to(-32f, 0f).to(-16f, 40f).up())
     }
 
-    @Test fun returnToCenterThenPerpendicularReaims() {
+    @Test fun returnToCenterThenReaims() {
         // な→に→な→ぬ: 中央へ戻ってから上へ出たら拗音セルではなく通常フリック先の ぬ
         assertEquals("ぬ", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(0f, -32f).up())
         assertEquals("の", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(0f, 32f).up())
         assertEquals("く", Stroke("かきくけこ").to(-32f, 0f).to(0f, 0f).to(0f, -32f).up())
         assertEquals("こ", Stroke("かきくけこ").to(-32f, 0f).to(0f, 0f).to(0f, 32f).up())
-        // 反対向きへ抜ける ゃ は従来どおり (中央を通って右へ)
-        assertEquals("にゃ", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(32f, 0f).up())
+        // 反対向き (水平) も中央に留まってから出れば通常フリック先へ再照準する
+        // (な→に→な→ね で にゃ にならない。2026-12-28 実機報告: 水平だけ追従しない。
+        //  この Stroke は遅い動きなので中央の滞在が判定時間を超える)
+        assertEquals("ね", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(32f, 0f).up())
+        assertEquals("に", Stroke("なにぬねの").to(32f, 0f).to(0f, 0f).to(-32f, 0f).up())
+        assertEquals("の", Stroke("なにぬねの").to(0f, -32f).to(0f, 0f).to(0f, 32f).up())
+        assertEquals("ぬ", Stroke("なにぬねの").to(0f, 32f).to(0f, 0f).to(0f, -32f).up())
+        // 途中の選択も水平方向に追従する
+        val s3 = Stroke("なにぬねの").to(-60f, 0f)
+        assertEquals("に", s3.label())
+        s3.to(0f, 0f)
+        assertEquals("な", s3.label())
+        s3.to(60f, 0f)
+        assertEquals("ね", s3.label())
+        assertEquals("ね", s3.up())
         // 中央で離せばタップ、第一方向へ戻ればその字
         assertEquals("な", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).up())
         assertEquals("に", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(-32f, 0f).up())

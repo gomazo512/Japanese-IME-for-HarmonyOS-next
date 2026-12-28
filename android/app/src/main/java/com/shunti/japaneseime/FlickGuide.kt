@@ -9,8 +9,9 @@ package com.shunti.japaneseime
  * 曲げる先は泡の外側の小さいセル (ゃ ゅ ょ) と角の丸い印 (゛ ゜ 小・う・数字) で出す。
  * 「キーの上に出す」がオンのときは、最初のキー押下でもフリックで選んだ後でも
  * 同じ表示に統一し、選択中の字 (押下直後は中央の字、ターン中は にゃ・のう等の
- * 複合字) を角丸四角でキーの上に出す ([gboardSelected])。曲げる先は縁の
- * 小さい印で出す (2026-12-28 和之さん要望)。
+ * 複合字) を角丸四角でキーの上に出す ([gboardSelected])。曲げる先の印は
+ * ガイド内に無理に収めず、縁に掛けて半分外へ出す。中央の字と重ならず、
+ * 印の字も大きくできるので見やすい (2026-12-28 和之さん要望)。
  * ガイドの大きさはキーと同じとし、下端は一つ上のキーの下端のラインに
  * 一致させる。配置は [placeAbove] で、ビュー内座標のまま上へずらし、
  * 候補帯へはみ出せる範囲 (overflowTop) に収まるよう全体を寄せる。
@@ -37,13 +38,19 @@ object FlickGuide {
     /** ガイドのセル一式と、押したキー中心からの上へのずらし量 (px、負で上) */
     class Gboard(val cells: List<Cell>, val offsetY: Float)
 
+    /** 上に出すガイドのターン印の直径 (キー高さに対する比) */
+    private const val ABOVE_MARK_RATIO = 0.42f
+
     /**
      * 上に出すガイドの統一表示: 選択中の字 ([label]、押下直後は中央の字、
      * ターン中は にゃ・のう 等の複合字) をキーと同じ大きさの角丸四角
      * ([Kind.BIG_PANEL]) でキーの上に出す。ターンで曲げる先
-     * ([marks] は印の字と向き) は縁の小さい印で出す。印はガイドの外へ
-     * はみ出さないよう内側に寄せる (はみ出すと最上段で配置クランプが
-     * ガイド全体を下へ押し、キーと被るため)。
+     * ([marks] は印の字と向き) は、ガイド内に無理に収めず、中心をガイドの
+     * 縁 (辺・角) に置いて半分外へ掛ける。中央の複合字と重ならず、印自体も
+     * 大きくできる。印が外へ出る分は配置クランプ ([placeAbove]) の対象に
+     * しないので、ガイド本体が下や内側へ寄ってキーと被ることはない。
+     * 最上段で上の印が切れないよう、はみ出す半径分は [aboveReserve] の
+     * 余白に含める。
      */
     fun gboardSelected(
         label: String,
@@ -55,12 +62,13 @@ object FlickGuide {
         val cells = mutableListOf(
             Cell(label, 0f, 0f, cellW, cellH, selected = true, kind = Kind.BIG_PANEL),
         )
-        val markSize = cellH * 0.38f
+        val markSize = cellH * ABOVE_MARK_RATIO
         for ((mark, dir) in marks.distinct()) {
             cells.add(
                 Cell(
                     mark,
-                    dir.dx * (cellW - markSize) / 2, dir.dy * (cellH - markSize) / 2,
+                    // 斜めも角に置く (単位ベクトルのままだと角に届かず内側に寄る)
+                    sign(dir.dx) * cellW / 2, sign(dir.dy) * cellH / 2,
                     markSize, markSize, selected = false, kind = Kind.MARK,
                 ),
             )
@@ -72,20 +80,27 @@ object FlickGuide {
      * 最上段のガイドを他段と同様にキーと被らせないために、キーボードの上に
      * 追加で確保する余白 (px)。最上段キーの中心はビュー上端から
      * 4dp + [rowH]/2、ガイドはキー同寸で中心が1段上 ([rowH] 上) なので、
-     * ガイドの上端はビュー上端から 7dp - [rowH] の位置に来る。つまり
-     * ビューの上へはみ出せる量が [rowH] - 7dp 必要で、候補帯など既存の
-     * 高さ [existingAbove] で足りない分が余白になる。
+     * ガイドの上端はビュー上端から 7dp - [rowH] の位置に来る。上のターン印は
+     * 縁に掛けて半径分だけさらに上へ出る (キー高さは [rowH] - 6dp) ので、
+     * ビューの上へはみ出せる量が [rowH] - 7dp + 印の半径 必要で、候補帯など
+     * 既存の高さ [existingAbove] で足りない分が余白になる。
      */
-    fun aboveReserve(rowH: Float, dp: Float, existingAbove: Float): Float =
-        (rowH - 7 * dp - existingAbove).coerceAtLeast(0f)
+    fun aboveReserve(rowH: Float, dp: Float, existingAbove: Float): Float {
+        val markRadius = (rowH - 6 * dp) * ABOVE_MARK_RATIO / 2
+        return (rowH - 7 * dp + markRadius - existingAbove).coerceAtLeast(0f)
+    }
 
     /**
      * 「キーの上に出す」オン時の配置 (ビュー内座標)。[cells] の中心を押したキー
-     * ([centerX], [centerY]) から [offsetY] (負で上) ずらして置き、外接矩形が
-     * キーボード幅 [viewW] と、ビューの上へはみ出せる量 [overflowTop] (候補帯など)
-     * の中に入るよう全体を寄せる。形は崩さない (縮めない)。
+     * ([centerX], [centerY]) から [offsetY] (負で上) ずらして置き、ガイド本体
+     * (印 [Kind.MARK] 以外) の外接矩形がキーボード幅 [viewW] と、ビューの上へ
+     * はみ出せる量 [overflowTop] (候補帯など) の中に入るよう全体を寄せる。
+     * 形は崩さない (縮めない)。縁に掛けたターン印はクランプの対象にしない
+     * (対象にすると印のはみ出し分だけガイド本体が下や内側へ寄り、キーと
+     * 被ったり位置がずれたりするため。印は全体の寄せにそのまま追従する)。
      * 最上段のキーでも下端のラインが一つ上のキー位置に来るよう、
-     * [overflowTop] は [aboveReserve] の余白で不足分を補っておく。
+     * [overflowTop] は [aboveReserve] の余白で不足分を補っておく
+     * (上の印のはみ出し分も含む)。
      * 補えない場合 (余白を確保しない構成) は上端で止まり下へ寄る。
      */
     fun placeAbove(
@@ -100,9 +115,11 @@ object FlickGuide {
         val raw = cells.map { c ->
             Placed(c.label, centerX + c.dx, centerY + offsetY + c.dy, c.w, c.h, c.selected, c.kind)
         }
-        val minX = raw.minOf { it.cx - it.w / 2 }
-        val maxX = raw.maxOf { it.cx + it.w / 2 }
-        val minY = raw.minOf { it.cy - it.h / 2 }
+        // クランプはガイド本体だけを見る。縁に掛けた印ははみ出してよい
+        val body = raw.filter { it.kind != Kind.MARK }.ifEmpty { raw }
+        val minX = body.minOf { it.cx - it.w / 2 }
+        val maxX = body.maxOf { it.cx + it.w / 2 }
+        val minY = body.minOf { it.cy - it.h / 2 }
         var shiftX = 0f
         if (minX < 0f) shiftX = -minX
         if (maxX + shiftX > viewW) shiftX = viewW - maxX

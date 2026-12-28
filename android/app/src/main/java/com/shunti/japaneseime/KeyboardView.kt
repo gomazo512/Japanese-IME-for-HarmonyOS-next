@@ -298,7 +298,7 @@ class KeyboardView(
         if (guideAbove) {
             // 統一表示: 最初のキー押下でも選択後でも、選択中の字をキー同寸の
             // 角丸四角で出す。ターン中は複合字 (にゃ・のう等) を出し、
-            // 曲げる先は縁の印で出す (押下直後の根でも斜めの印は出す)
+            // 曲げる先は縁に掛けた印で出す (押下直後の根でも斜めの印は出す)
             val g = if (t != null) {
                 val path = t.path()
                 val current = path.last()

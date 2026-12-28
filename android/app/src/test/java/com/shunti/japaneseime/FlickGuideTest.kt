@@ -59,68 +59,79 @@ class FlickGuideTest {
     }
 
     @Test
-    fun aboveOffsetLiftsWholeGuideByTwoRows() {
-        // 上部表示オンでは2段分 (ピッチの2倍) ずらし、中央が押したキーの2段上、
-        // 下セルも押したキーの1段上に来て、十字全体が指より上になる。オフではずらさない
-        assertEquals(-160f, FlickGuide.aboveOffsetY(80f, enabled = true), 0.01f)
-        assertEquals(0f, FlickGuide.aboveOffsetY(80f, enabled = false), 0.01f)
-        val placed = FlickGuide.place(
-            cross(), 300f, 300f, 1000f, 1000f, 4f,
-            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
-        )
-        val byLabel = placed.associateBy { it.label }
-        assertEquals(140f, byLabel.getValue("あ").cy, 0.01f)
-        assertEquals(60f, byLabel.getValue("う").cy, 0.01f)
-        assertEquals(220f, byLabel.getValue("お").cy, 0.01f)
-        assertEquals(300f, byLabel.getValue("あ").cx, 0.01f)
-    }
-
-    @Test
-    fun aboveOffsetFollowsTurnGuide() {
-        // ターン中も同じ2段ずらしで追従する (選択中の泡・セル・印すべて)
-        val cells = FlickGuide.turn(naTree(), 94f, 74f, 100f, 80f, 6f)
-        val plain = FlickGuide.place(cells, 300f, 380f, 1000f, 1000f, 4f)
-        val lifted = FlickGuide.place(
-            cells, 300f, 380f, 1000f, 1000f, 4f,
-            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
-        )
-        assertEquals(plain.size, lifted.size)
-        for ((a, b) in plain.zip(lifted)) {
-            assertEquals(a.label, b.label)
-            assertEquals(a.cx, b.cx, 0.01f)
-            assertEquals(a.cy - 160f, b.cy, 0.01f)
-            assertEquals(a.selected, b.selected)
+    fun gboardCrossIsDiscWithCrossLabelsAboveKey() {
+        // Gboard 式の押下直後: 円形ガイドの中に十字 (中央な、上下左右ぬにねの)。
+        // 円の中心は押したキーより上 (0.8段分) で、指で隠れない
+        val na = mapOf(0 to "な", 1 to "に", 2 to "ぬ", 3 to "ね", 4 to "の")
+        val g = FlickGuide.gboardCross(na, 94f, 74f, 80f)
+        assertEquals(-0.8f * 80f, g.offsetY, 0.01f)
+        val placed = FlickGuide.place(g.cells, 300f, 300f, 1000f, 1000f, 4f, offsetY = g.offsetY)
+        val disc = placed.single { it.kind == FlickGuide.Kind.DISC }
+        assertEquals(300f, disc.cx, 0.01f)
+        assertEquals(300f - 64f, disc.cy, 0.01f)
+        assertEquals(maxOf(94f, 80f) * 1.35f, disc.w, 0.01f)
+        assertEquals(disc.w, disc.h, 0.01f)
+        val byLabel = placed.filter { it.kind == FlickGuide.Kind.LABEL }.associateBy { it.label }
+        assertEquals(setOf("な", "に", "ぬ", "ね", "の"), byLabel.keys)
+        assertEquals(disc.cx, byLabel.getValue("な").cx, 0.01f)
+        assertEquals(disc.cy, byLabel.getValue("な").cy, 0.01f)
+        assertTrue(byLabel.getValue("な").selected)
+        // 上下左右は円の内側 (半径より内) に寄り、中央より小さいセル
+        assertTrue(byLabel.getValue("ぬ").cy < disc.cy)
+        assertTrue(byLabel.getValue("の").cy > disc.cy)
+        assertTrue(byLabel.getValue("に").cx < disc.cx)
+        assertTrue(byLabel.getValue("ね").cx > disc.cx)
+        for (label in listOf("に", "ぬ", "ね", "の")) {
+            val c = byLabel.getValue(label)
+            assertTrue(kotlin.math.abs(c.cx - disc.cx) < disc.w / 2)
+            assertTrue(kotlin.math.abs(c.cy - disc.cy) < disc.h / 2)
+            assertTrue(!c.selected)
         }
+        assertTrue(byLabel.getValue("な").w > byLabel.getValue("ね").w)
     }
 
     @Test
-    fun aboveOffsetPopupReachesExactlyTwoRowsUp() {
-        // ポップアップ表示では配置の範囲は画面全体。キーボード上部 (画面座標 y=1700) のキーでも
-        // 中央がちょうど2段上 (y=1540) になり、候補帯・アプリ側へはみ出して表示される
-        val placed = FlickGuide.place(
-            cross(), 300f, 1700f, 1080f, 2400f, 4f,
-            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
-        )
-        val byLabel = placed.associateBy { it.label }
-        assertEquals(1540f, byLabel.getValue("あ").cy, 0.01f)
-        assertEquals(1460f, byLabel.getValue("う").cy, 0.01f)
-        assertEquals(1620f, byLabel.getValue("お").cy, 0.01f)
+    fun gboardSelectedIsBigCircleAboveKey() {
+        // Gboard 式の選択表示: のを選んだら「の」の大きな円だけがキーの上に出る
+        val g = FlickGuide.gboardSelected("の", emptyList(), 94f, 74f, 80f)
+        assertEquals(-1.05f * 80f, g.offsetY, 0.01f)
+        assertEquals(1, g.cells.size)
+        val placed = FlickGuide.place(g.cells, 300f, 300f, 1000f, 1000f, 4f, offsetY = g.offsetY)
+        val big = placed.single()
+        assertEquals(FlickGuide.Kind.BIG_CIRCLE, big.kind)
+        assertEquals("の", big.label)
+        assertTrue(big.selected)
+        assertEquals(300f, big.cx, 0.01f)
+        assertEquals(300f - 84f, big.cy, 0.01f)
+        assertEquals(maxOf(94f, 80f) * 1.25f, big.w, 0.01f)
+        // 円の下端は押したキーの中心より上 (指で隠れない)
+        assertTrue(big.cy + big.h / 2 < 300f)
     }
 
     @Test
-    fun screenPlacedGuideTranslatesToViewCoords() {
-        // ビュー内描画はポップアップと同じ画面座標配置をビュー座標へ移す。
-        // キーボード画面位置 y=1700、下から2段目のキー中心 (ビュー内 y=200) では
-        // 中央が2段上 (ビュー内 y=40) でビュー内に入り、ポップアップと重なる
-        val locY = 1700
-        val placed = FlickGuide.place(
-            cross(), 300f, locY + 200f, 1080f, 2400f, 4f,
-            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
+    fun gboardSelectedShowsTurnCompositeWithMarks() {
+        // ターン中は複合字 (にゃ・のう) を大きな円に出し、曲げる先は縁の印で出す
+        val nya = FlickGuide.gboardSelected(
+            "にゃ", listOf("う" to Dir8.E, "う" to Dir8.E), 94f, 74f, 80f,
         )
-        val inView = placed.associateBy { it.label }.mapValues { it.value.cy - locY }
-        assertEquals(40f, inView.getValue("あ"), 0.01f)
-        assertEquals(-40f, inView.getValue("う"), 0.01f)   // 上セルはビュー外 (ポップアップ側)
-        assertEquals(120f, inView.getValue("お"), 0.01f)
+        val placed = FlickGuide.place(nya.cells, 300f, 300f, 1000f, 1000f, 4f, offsetY = nya.offsetY)
+        assertEquals("にゃ", placed.single { it.kind == FlickGuide.Kind.BIG_CIRCLE }.label)
+        // 同じ印は重複しない
+        val marks = placed.filter { it.kind == FlickGuide.Kind.MARK }
+        assertEquals(1, marks.size)
+        assertEquals("う", marks.single().label)
+        // 印は円の右の縁に付く
+        val big = placed.single { it.kind == FlickGuide.Kind.BIG_CIRCLE }
+        assertEquals(big.cx + big.w / 2, marks.single().cx, 0.01f)
+        assertEquals(big.cy, marks.single().cy, 0.01f)
+        val nou = FlickGuide.gboardSelected("のう", emptyList(), 94f, 74f, 80f)
+        assertEquals("のう", nou.cells.single().label)
+        // 選択が変われば署名が変わり、ポップアップの中身が作り直される
+        val cross = FlickGuide.gboardCross(
+            mapOf(0 to "な", 1 to "に", 2 to "ぬ", 3 to "ね", 4 to "の"), 94f, 74f, 80f,
+        )
+        val crossPlaced = FlickGuide.place(cross.cells, 300f, 300f, 1000f, 1000f, 4f, offsetY = cross.offsetY)
+        assertTrue(FlickGuide.signature(crossPlaced) != FlickGuide.signature(placed))
     }
 
     @Test
@@ -229,20 +240,20 @@ class FlickGuideTest {
             FlickGuide.signature(left),
             FlickGuide.signature(FlickGuide.place(cross(selectedDir = 1), 300f, 300f, 1000f, 1000f, 4f)),
         )
-        // 上部表示のオン／オフでも署名が変わる (位置が変わる)
+        // 上へずらしても署名が変わる (位置が変わる)
         val lifted = FlickGuide.place(
             cross(selectedDir = 1), 300f, 300f, 1000f, 1000f, 4f,
-            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
+            offsetY = -160f,
         )
         assertTrue(FlickGuide.signature(left) != FlickGuide.signature(lifted))
     }
 
     @Test
-    fun aboveOffsetStillClampedAtTop() {
-        // 最上段で2段上へずらしても、上セルが切れない位置までクランプで戻る
+    fun liftedGuideStillClampedAtTop() {
+        // 最上段で大きく上へずらしても、上セルが切れない位置までクランプで戻る
         val placed = FlickGuide.place(
             cross(), 300f, 50f, 500f, 400f, 4f,
-            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
+            offsetY = -160f,
         )
         assertTrue(placed.all { it.cy - it.h / 2 >= 4f - 0.01f })
         assertTrue(placed.all { it.cy + it.h / 2 <= 400f - 4f + 0.01f })

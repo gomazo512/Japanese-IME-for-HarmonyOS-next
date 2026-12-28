@@ -7,21 +7,93 @@ package com.shunti.japaneseime
  * セルの中心間隔はキー配置のピッチそのものなので、隣のキーと重なる位置・間隔になる。
  * ターン中も十字は残り、選択中の泡が現在の選択 (例: にゅ) を表示し、
  * 曲げる先は泡の外側の小さいセル (ゃ ゅ ょ) と角の丸い印 (゛ ゜ 小・う・数字) で出す。
- * 「キーの上に出す」がオンのときはポップアップで候補帯・キーボードの上へはみ出せる
- * (配置のクランプは画面全体に対してだけ行う)。オフのときは Mozkey と同じく
- * ポップアップを使わず、キーボードのビュー内座標でそのまま描く ([placeAtKey])。
- * ポップアップ座標の変換が入らない分、中央セルが押したキーとぴったり重なり、
- * 選択の変化は通常の再描画でそのまま追従する (2026-12-28 実機報告: ポップアップ
- * 表示では位置が少し下にずれ、指の操作に追従しなかった)。
+ * 「キーの上に出す」がオンのときは Gboard 式で、押した直後は円形ガイドの中に
+ * 十字 (中央＋上下左右) を出し、フリックで文字を選んだら選択中の字だけを大きな
+ * 円でキーの上に出す ([gboardCross] / [gboardSelected]、2026-12-28 和之さん要望)。
+ * ターン中は選択中の複合字 (にゃ・のう等) を大きな円に出し、曲げる先は円の縁の
+ * 小さい印で出す。ポップアップで候補帯・キーボードの上へはみ出せる
+ * (配置のクランプは画面全体に対してだけ行う)。
+ * オフのときは Mozkey と同じくポップアップを使わず、キーボードのビュー内座標で
+ * そのまま描く ([placeAtKey])。ポップアップ座標の変換が入らない分、中央セルが
+ * 押したキーとぴったり重なり、選択の変化は通常の再描画でそのまま追従する
+ * (2026-12-28 実機報告: ポップアップ表示では位置が少し下にずれ、指の操作に
+ * 追従しなかった)。
  */
 object FlickGuide {
 
-    /** 「キーの上に出す」時のずらし量 (段数)。中央セルが押したキーの2段上に来て、十字全体が指より上になる */
-    const val ABOVE_OFFSET_ROWS = 2f
+    /** Gboard 式の円形十字ガイド: 円の中心を押したキーから何段分上へずらすか */
+    const val GBOARD_CROSS_SHIFT_ROWS = 0.8f
 
-    /** 上部表示オンなら [rowPitch] の2段分上へ、オフならずらさない */
-    fun aboveOffsetY(rowPitch: Float, enabled: Boolean): Float =
-        if (enabled) -ABOVE_OFFSET_ROWS * rowPitch else 0f
+    /** Gboard 式の選択表示: 大きな円の中心を押したキーから何段分上へずらすか */
+    const val GBOARD_SELECTED_SHIFT_ROWS = 1.05f
+
+    /** Gboard 式ガイドのセル一式と、押したキー中心からの上へのずらし量 (px、負で上) */
+    class Gboard(val cells: List<Cell>, val offsetY: Float)
+
+    /**
+     * Gboard 式の押下直後表示: 円形ガイド ([Kind.DISC]) の中に十字の字を置く。
+     * 中央の字は大きく、上下左右の字は小さく円の内側に寄せる。
+     * 向きは 0 中央・1 左・2 上・3 右・4 下。無い向き (null) は字を出さない。
+     */
+    fun gboardCross(
+        labels: Map<Int, String?>,
+        cellW: Float,
+        cellH: Float,
+        pitchY: Float,
+    ): Gboard {
+        val diameter = maxOf(cellW, pitchY) * 1.35f
+        val arm = diameter * 0.33f
+        val cells = mutableListOf(
+            Cell("", 0f, 0f, diameter, diameter, selected = false, kind = Kind.DISC),
+        )
+        for ((dir, label) in labels) {
+            if (label == null) continue
+            val (dx, dy) = when (dir) {
+                1 -> -arm to 0f
+                2 -> 0f to -arm
+                3 -> arm to 0f
+                4 -> 0f to arm
+                else -> 0f to 0f
+            }
+            cells.add(
+                Cell(
+                    label, dx, dy,
+                    if (dir == 0) diameter * 0.55f else diameter * 0.42f,
+                    if (dir == 0) cellH else cellH * 0.62f,
+                    selected = dir == 0, kind = Kind.LABEL,
+                ),
+            )
+        }
+        return Gboard(cells, -GBOARD_CROSS_SHIFT_ROWS * pitchY)
+    }
+
+    /**
+     * Gboard 式の選択表示: 選択中の字 ([label]、ターン中は にゃ・のう 等の複合字) を
+     * 大きな円 ([Kind.BIG_CIRCLE]) でキーの上に出す。ターンで曲げる先 ([marks] は
+     * 印の字と向き) は円の縁の小さい印で出す。
+     */
+    fun gboardSelected(
+        label: String,
+        marks: List<Pair<String, Dir8>>,
+        cellW: Float,
+        cellH: Float,
+        pitchY: Float,
+    ): Gboard {
+        val diameter = maxOf(cellW, pitchY) * 1.25f
+        val cells = mutableListOf(
+            Cell(label, 0f, 0f, diameter, diameter, selected = true, kind = Kind.BIG_CIRCLE),
+        )
+        val markSize = cellH * 0.38f
+        for ((mark, dir) in marks.distinct()) {
+            cells.add(
+                Cell(
+                    mark, dir.dx * diameter / 2, dir.dy * diameter / 2,
+                    markSize, markSize, selected = false, kind = Kind.MARK,
+                ),
+            )
+        }
+        return Gboard(cells, -GBOARD_SELECTED_SHIFT_ROWS * pitchY)
+    }
 
     /**
      * ポップアップへ渡す原点。attached dialog 型でも showAtLocation の座標は
@@ -52,6 +124,15 @@ object FlickGuide {
 
         /** 角／辺の丸い印 (゛ ゜ 小・う・数字)。直径はキー高さの 0.35 倍 */
         MARK,
+
+        /** Gboard 式の円形ガイドの円そのもの (字は [LABEL] で重ねる) */
+        DISC,
+
+        /** Gboard 式の円の中の字 (背景なし。選択中＝中央の字は大きく描く) */
+        LABEL,
+
+        /** Gboard 式の選択表示の大きな円 (選択中の字を中に入れる) */
+        BIG_CIRCLE,
     }
 
     /** ガイドのセル1つ。[dx]/[dy] は中央セル中心からの距離 (px)、[w]/[h] は寸法 (px) */

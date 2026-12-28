@@ -39,7 +39,7 @@ class KeyboardView(
     var rowH = 56 * dp
     var hints = true   // フリックの上下左右の小さい字を出すか (設定)
     var guide = true   // フリックガイド (十字ガイド) を出すか (設定)。KkcIme が決める
-    var guideAbove = true   // ガイドを指で隠れないよう中央セルを押したキーの2段上へずらすか (設定)。KkcIme が決める
+    var guideAbove = true   // ガイドを Gboard 式 (円形十字→選択字の大きな円) でキーの上に出すか (設定)。KkcIme が決める
     var split = false  // 分割表示 (8列+中央ギャップ)。KkcIme が画面幅と設定から決める
         set(v) { if (field != v) { field = v; invalidate() } }
     var gapPercent = Settings.GAP_DEFAULT  // 分割ギャップ (全幅に対する%)。KkcIme が決める
@@ -253,10 +253,17 @@ class KeyboardView(
      * 通常の再描画 (フリック方向・ターン選択が変わるたびの invalidate) で追従する。
      * 上下の泡は候補帯・下余白へはみ出せるよう、親側でクリッピングを切ってある
      * (KkcIme の frame / block / root)。はみ出し量はウィンドウ内位置から求める。
-     * オン (2段上) のときだけ従来のポップアップ表示で、ポップアップが出せない
-     * ときの代替としてビュー内にも描く。
+     * オン (キーの上) のときは Gboard 式で、押した直後は円形ガイドの中に十字を、
+     * 文字を選んだら選択中の字 (ターン中は にゃ・のう 等) を大きな円でキーの上に
+     * 出す。ポップアップ表示で、ポップアップが出せないときの代替としてビュー内にも描く。
      */
-    private class GuideSpec(val cells: List<FlickGuide.Cell>, val cx: Float, val cy: Float, val cellH: Float)
+    private class GuideSpec(
+        val cells: List<FlickGuide.Cell>,
+        val cx: Float,
+        val cy: Float,
+        val cellH: Float,
+        val offsetY: Float = 0f,   // オン時の上へのずらし量 (負で上)。オフは0
+    )
 
     /** いま出すガイドのセルと中心 (ビュー内座標)。出さないときは null */
     private fun guideSpec(colW: Float): GuideSpec? {
@@ -270,6 +277,10 @@ class KeyboardView(
             val r = ((armedTrim.y - 4 * dp) / rowH).toInt().coerceIn(0, 3)
             val cx = width * SplitGeometry.flickColumnLeft(c, split, gapPercent, leftNum) + colW / 2
             val cy = 4 * dp + r * rowH + rowH / 2
+            if (guideAbove) {
+                val g = FlickGuide.gboardSelected(TurnTables.TRIM_OUTPUT, emptyList(), cellW, cellH, rowH)
+                return GuideSpec(g.cells, cx, cy, cellH, g.offsetY)
+            }
             return GuideSpec(
                 listOf(FlickGuide.Cell(TurnTables.TRIM_OUTPUT, 0f, 0f, cellW, cellH, selected = true)),
                 cx, cy, cellH,
@@ -284,6 +295,49 @@ class KeyboardView(
         val cx = left + colW / 2
         val cy = 4 * dp + r * rowH + rowH / 2
         val t = turn
+        if (guideAbove) {
+            // Gboard 式: 押した直後 (根のまま) は円形ガイドの中に十字、文字を
+            // 選んだら選択中の字を大きな円で出す。ターン中は複合字 (にゃ・のう等)
+            // を出し、曲げる先は円の縁の印で出す
+            val g = if (t != null) {
+                val path = t.path()
+                if (path.size <= 1) {
+                    val root = path[0]
+                    val labels = mutableMapOf<Int, String?>(0 to root.label)
+                    for ((dir, child) in root.children) {
+                        if (child.style != GuideStyle.BUBBLE) continue
+                        val d = when (dir) {
+                            Dir8.W -> 1; Dir8.N -> 2; Dir8.E -> 3; Dir8.S -> 4; else -> continue
+                        }
+                        labels[d] = child.label
+                    }
+                    if (labels.size <= 1) return null
+                    FlickGuide.gboardCross(labels, cellW, cellH, rowH)
+                } else {
+                    val current = path.last()
+                    val marks = current.children.values
+                        .filter { it.style != GuideStyle.BUBBLE && it.guideAt != null }
+                        .map { it.mark to it.guideAt!! }
+                    FlickGuide.gboardSelected(current.label, marks, cellW, cellH, rowH)
+                }
+            } else {
+                val labels = mapOf(
+                    0 to keyText(key, 0),
+                    1 to key.left?.let { keyText(key, 1) },
+                    2 to key.up?.let { keyText(key, 2) },
+                    3 to key.right?.let { keyText(key, 3) },
+                    4 to key.down?.let { keyText(key, 4) },
+                )
+                if (labels.values.count { it != null } <= 1) return null
+                val selected = if (flickDir == 0) null else labels[flickDir]
+                if (selected == null) {
+                    FlickGuide.gboardCross(labels, cellW, cellH, rowH)
+                } else {
+                    FlickGuide.gboardSelected(selected, emptyList(), cellW, cellH, rowH)
+                }
+            }
+            return GuideSpec(g.cells, cx, cy, cellH, g.offsetY)
+        }
         val cells = if (t != null) {
             FlickGuide.turn(t.path(), cellW, cellH, colW, rowH, 6 * dp)
         } else {
@@ -307,7 +361,7 @@ class KeyboardView(
      * オフ (キー位置) ではこれが本表示で、ポップアップは使わない (Mozkey 方式)。
      * 配置はビュー内座標そのままなので中央セルが押したキーとずれず、onDraw の
      * たびにいまのフリック方向・ターン選択で描くため指に追従する。
-     * オン (2段上) ではポップアップが出せないときの代替だけにする。ポップアップ
+     * オン (キーの上) ではポップアップが出せないときの代替だけにする。ポップアップ
      * 表示中にも描くと、座標系の違いでずれたガイドが二重に見える
      * (2026-12-27 実機報告)。
      */
@@ -332,7 +386,7 @@ class KeyboardView(
             FlickGuide.place(
                 spec.cells, loc[0] + spec.cx, loc[1] + spec.cy,
                 dm.widthPixels.toFloat(), dm.heightPixels.toFloat(), 2 * dp,
-                offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
+                offsetY = spec.offsetY,
             ).map {
                 FlickGuide.Placed(it.label, it.cx - loc[0], it.cy - loc[1], it.w, it.h, it.selected, it.kind)
             }
@@ -345,8 +399,8 @@ class KeyboardView(
 
     /**
      * ガイドのポップアップをいまの状態に合わせる (押す・動かす・離すのたびに呼ぶ)。
-     * 中心は対象キーの中心＋上部表示のずらし (2段分) で、配置のクランプは画面全体に対してだけ行うため、
-     * 上の段のキーでも中央がちょうど2段上になり、候補帯・アプリ側へはみ出して表示される。
+     * 中心は対象キーの中心＋上へのずらし (Gboard 式の円の分) で、配置のクランプは画面全体に対してだけ行うため、
+     * 上の段のキーでも候補帯・アプリ側へはみ出して表示される。
      */
     private fun updateGuidePopup() {
         // オフ (キー位置) はビュー内描画が本表示でポップアップを使わない (Mozkey 方式)
@@ -367,7 +421,7 @@ class KeyboardView(
             loc[0] + spec.cx,
             loc[1] + spec.cy,
             dm.widthPixels.toFloat(), dm.heightPixels.toFloat(), 2 * dp,
-            offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
+            offsetY = spec.offsetY,
         )
         if (placed.isEmpty()) {
             dismissGuidePopup()
@@ -758,7 +812,10 @@ class KeyboardView(
 internal fun fitScale(keyW: Float, keyH: Float, refW: Float, refH: Float): Float =
     minOf(1f, keyW / refW, keyH / refH).coerceAtLeast(0.55f)
 
-/** ガイドのセル描画: 選択はアクセント塗りつぶし、他は通常キー色＋枠線。印は丸。 */
+/**
+ * ガイドのセル描画: 選択はアクセント塗りつぶし、他は通常キー色＋枠線。印は丸。
+ * Gboard 式 (円形十字・大きな円) は特殊キー色の円に通常文字色で描く。
+ */
 private fun drawGuideCells(
     canvas: Canvas,
     placed: List<FlickGuide.Placed>,
@@ -774,23 +831,41 @@ private fun drawGuideCells(
     outline.strokeWidth = 1 * dp
     for (cell in placed) {
         rect.set(cell.cx - cell.w / 2, cell.cy - cell.h / 2, cell.cx + cell.w / 2, cell.cy + cell.h / 2)
-        keyPaint.color = theme.getValue(if (cell.selected) "accent" else "keyBg")
-        if (cell.kind == FlickGuide.Kind.MARK) {
-            canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, keyPaint)
-            outline.color = theme.getValue(if (cell.selected) "onAccent" else "textSecondary")
-            canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, outline)
-        } else {
-            canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
-            if (!cell.selected) {
+        when (cell.kind) {
+            FlickGuide.Kind.DISC, FlickGuide.Kind.BIG_CIRCLE -> {
+                keyPaint.color = theme.getValue("specialBg")
+                canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, keyPaint)
                 outline.color = theme.getValue("textSecondary")
-                canvas.drawRoundRect(rect, 8 * dp, 8 * dp, outline)
+                canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, outline)
+            }
+            FlickGuide.Kind.LABEL -> Unit   // 円の中の字だけ (背景なし)
+            FlickGuide.Kind.MARK -> {
+                keyPaint.color = theme.getValue(if (cell.selected) "accent" else "keyBg")
+                canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, keyPaint)
+                outline.color = theme.getValue(if (cell.selected) "onAccent" else "textSecondary")
+                canvas.drawCircle(cell.cx, cell.cy, cell.w / 2, outline)
+            }
+            else -> {
+                keyPaint.color = theme.getValue(if (cell.selected) "accent" else "keyBg")
+                canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
+                if (!cell.selected) {
+                    outline.color = theme.getValue("textSecondary")
+                    canvas.drawRoundRect(rect, 8 * dp, 8 * dp, outline)
+                }
             }
         }
+        if (cell.label.isEmpty()) continue
         // 字の大きさは Mozkey と同じくキー高さの 0.42 倍を上限に、セル高さの 0.62 倍まで。
-        // 印は直径の 0.625 倍。長い字 (にゅ等) はセル幅に収まるまで縮める
-        val p = if (cell.label.length > 1 && cell.kind != FlickGuide.Kind.BUBBLE) small else big
-        var size = if (cell.kind == FlickGuide.Kind.MARK) cell.w * 0.625f
-            else minOf(cellH * 0.42f, cell.h * 0.62f)
+        // 印は直径の 0.625 倍。Gboard 式は中央・大きな円の字を大きく、円の中の
+        // 上下左右の字を小さくする。長い字 (にゅ等) はセル幅に収まるまで縮める
+        val p = if (cell.label.length > 1 && cell.kind != FlickGuide.Kind.BUBBLE &&
+            cell.kind != FlickGuide.Kind.BIG_CIRCLE) small else big
+        var size = when (cell.kind) {
+            FlickGuide.Kind.MARK -> cell.w * 0.625f
+            FlickGuide.Kind.LABEL -> if (cell.selected) cellH * 0.5f else cellH * 0.34f
+            FlickGuide.Kind.BIG_CIRCLE -> minOf(cellH * 0.62f, cell.w * 0.5f)
+            else -> minOf(cellH * 0.42f, cell.h * 0.62f)
+        }
         p.textSize = size
         val maxWidth = cell.w - 6 * dp
         val measured = p.measureText(cell.label)
@@ -798,7 +873,14 @@ private fun drawGuideCells(
             size *= maxWidth / measured
             p.textSize = size
         }
-        p.color = theme.getValue(if (cell.selected) "onAccent" else "textPrimary")
+        p.color = theme.getValue(
+            when {
+                cell.kind == FlickGuide.Kind.LABEL || cell.kind == FlickGuide.Kind.BIG_CIRCLE ->
+                    "textPrimary"
+                cell.selected -> "onAccent"
+                else -> "textPrimary"
+            },
+        )
         canvas.drawText(cell.label, cell.cx, cell.cy - (p.descent() + p.ascent()) / 2, p)
     }
 }

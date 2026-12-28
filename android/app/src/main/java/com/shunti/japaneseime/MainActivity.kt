@@ -278,7 +278,7 @@ class MainActivity : Activity() {
         col.addView(switch("フリックガイドを出す", settings.flickGuide) { settings.flickGuide = it }, lp(top = 8))
         col.addView(text("フリックのキーを押している間、上下左右の字を十字ガイドで大きく出し、今選んでいる字を色で示します。ターンフリック中は現在の選択と、曲げる先の印に追従します。", 12f, secondary = true))
         col.addView(switch("フリックガイドをキーの上に出す", settings.flickGuideAbove) { settings.flickGuideAbove = it }, lp(top = 8))
-        col.addView(text("ガイド全体を2段分上へずらして、中央の字が押したキーの2段上に来るようにし、押している指で隠れないようにします。上の段のキーなど上に入り切らない所では、切れない位置まで自動で戻ります。", 12f, secondary = true))
+        col.addView(text("Gboardと同じように、キーを押した直後は円形ガイドの中に上下左右の字を出し、フリックで文字を選ぶと選んだ字だけを大きな円でキーの上に出します。ターンフリック中は「にゃ」「のう」のような複合字が出ます。オフのときはキー位置に十字ガイドを出します。", 12f, secondary = true))
         col.addView(slider("候補バーの行数", "行", SmallSettings.CAND_ROWS_MIN, SmallSettings.CAND_ROWS_MAX, 1, settings.candidateRows) {
             settings.candidateRows = it
         }, lp(top = 8))

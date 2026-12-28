@@ -72,7 +72,7 @@ class Settings(context: Context) {
         get() = p.getBoolean("flickGuide", true)
         set(v) = p.edit().putBoolean("flickGuide", v).apply()
 
-    /** フリックガイドを指で隠れないよう中央セルを押したキーの2段上へずらして出す (既定オン) */
+    /** フリックガイドを Gboard 式 (押下直後は円形十字、選択後は大きな円) でキーの上に出す (既定オン) */
     var flickGuideAbove: Boolean
         get() = p.getBoolean("flickGuideAbove", true)
         set(v) = p.edit().putBoolean("flickGuideAbove", v).apply()

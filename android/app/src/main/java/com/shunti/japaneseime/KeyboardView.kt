@@ -71,7 +71,7 @@ class KeyboardView(
     private var turnRoot: TurnNode? = null        // ターン中の根 (ガイドが十字か追従表示かの判別)
     private var trim: List<TrimTracker> = emptyList()  // トリム判定中 (分割時は左右ブロック分)
     private var guidePopup: PopupWindow? = null       // ガイドのポップアップ (候補帯より上へはみ出せる)
-    private var guideOverlay: GuideOverlayView? = null
+    private var guideShownSignature: String? = null   // 表示中ガイドの署名 (変わったら中身を作り直す)
     private val turnRoots = HashMap<String, TurnNode?>()
     private var lastAlpha = ""  // 英字: 最後に打った小文字 (a/A キーで大文字にする)
 
@@ -359,23 +359,25 @@ class KeyboardView(
         val maxY = placed.maxOf { it.cy + it.h / 2 }
         val w = (maxX - minX).toInt().coerceAtLeast(1)
         val h = (maxY - minY).toInt().coerceAtLeast(1)
-        val overlay = guideOverlay ?: GuideOverlayView(context).also { guideOverlay = it }
+        // showAtLocation の座標は画面座標そのもの。親ウィンドウの位置を引くと
+        // その分だけ上へずれて画面の上の方に出る (2026-12-28 実機報告)
+        val (popX, popY) = FlickGuide.popupOrigin(minX, minY)
+        val signature = "$popX,$popY,$w,$h;" + FlickGuide.signature(placed)
+        if (guidePopup?.isShowing == true && signature == guideShownSignature) return
+        // 選択が変わっても寸法・位置が同じだと update と invalidate だけでは
+        // 描き直されず、最初に選んだ文字のまま追従しなかった (2026-12-27〜28
+        // 実機報告)。署名が変わったら中身のビューごと作り直して必ず描かせる
+        val overlay = GuideOverlayView(context)
         overlay.setData(
             theme, dp, spec.cellH,
             placed.map {
                 FlickGuide.Placed(it.label, it.cx - minX, it.cy - minY, it.w, it.h, it.selected, it.kind)
             },
         )
-        // attached dialog 型のポップアップ座標は親ウィンドウ相対。画面座標のまま渡すと
-        // ウィンドウの上端分だけ下へずれるため、ウィンドウの画面位置を引いて渡す
-        val inWindow = IntArray(2)
-        getLocationInWindow(inWindow)
-        val (popX, popY) = FlickGuide.popupOrigin(
-            minX, minY, loc[0] - inWindow[0], loc[1] - inWindow[1],
-        )
         try {
             val popup = guidePopup
             if (popup != null && popup.isShowing) {
+                popup.contentView = overlay
                 popup.update(popX, popY, w, h)
             } else {
                 guidePopup = PopupWindow(overlay, w, h, false).apply {
@@ -391,11 +393,7 @@ class KeyboardView(
                     showAtLocation(this@KeyboardView, Gravity.NO_GRAVITY, popX, popY)
                 }
             }
-            // 選択が変わってもポップアップの寸法・位置が同じだと update が何もせず、
-            // setData の invalidate が再レイアウトで消えることがある。更新後に描き直しを
-            // 明示して、フリック・ターンの選択に必ず追従させる
-            overlay.invalidate()
-            overlay.postInvalidate()
+            guideShownSignature = signature
         } catch (e: RuntimeException) {
             // 窓が出せない環境ではビュー内描画へ落とす
             dismissGuidePopup()
@@ -406,6 +404,7 @@ class KeyboardView(
     private fun dismissGuidePopup() {
         guidePopup?.let { if (it.isShowing) it.dismiss() }
         guidePopup = null
+        guideShownSignature = null
     }
 
     override fun onDetachedFromWindow() {

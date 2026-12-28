@@ -124,11 +124,35 @@ class FlickGuideTest {
     }
 
     @Test
-    fun popupOriginIsWindowRelative() {
-        // attached dialog 型ポップアップ座標は親ウィンドウ相対。画面座標のまま渡すと
-        // ウィンドウ上端分だけ下へずれて、ビュー内描画と二重に見える
-        assertEquals(120 to 340, FlickGuide.popupOrigin(120f, 1700f, windowX = 0, windowY = 1360))
-        assertEquals(20 to 40, FlickGuide.popupOrigin(120f, 1700f, windowX = 100, windowY = 1660))
+    fun popupOriginIsScreenCoordinates() {
+        // showAtLocation の座標は画面座標そのもの。親ウィンドウの画面位置を引くと
+        // その分だけ上へずれて、上部表示オン／オフとも画面の上の方に出た
+        // (2026-12-28 実機報告)。配置原点をそのまま渡す
+        assertEquals(120 to 1700, FlickGuide.popupOrigin(120f, 1700f))
+        assertEquals(0 to 0, FlickGuide.popupOrigin(0f, 0f))
+    }
+
+    @Test
+    fun signatureChangesWithSelection() {
+        // 中央へ戻して別の向きへ変えたら署名が変わり、ポップアップの中身が
+        // 作り直される (最初に選んだ文字のまま追従しない不具合の対策)
+        val left = FlickGuide.place(cross(selectedDir = 1), 300f, 300f, 1000f, 1000f, 4f)
+        val center = FlickGuide.place(cross(selectedDir = 0), 300f, 300f, 1000f, 1000f, 4f)
+        val up = FlickGuide.place(cross(selectedDir = 2), 300f, 300f, 1000f, 1000f, 4f)
+        assertTrue(FlickGuide.signature(left) != FlickGuide.signature(center))
+        assertTrue(FlickGuide.signature(center) != FlickGuide.signature(up))
+        assertTrue(FlickGuide.signature(left) != FlickGuide.signature(up))
+        // 同じ配置なら署名は同じ (無駄な作り直しをしない)
+        assertEquals(
+            FlickGuide.signature(left),
+            FlickGuide.signature(FlickGuide.place(cross(selectedDir = 1), 300f, 300f, 1000f, 1000f, 4f)),
+        )
+        // 上部表示のオン／オフでも署名が変わる (位置が変わる)
+        val lifted = FlickGuide.place(
+            cross(selectedDir = 1), 300f, 300f, 1000f, 1000f, 4f,
+            offsetY = FlickGuide.aboveOffsetY(80f, enabled = true),
+        )
+        assertTrue(FlickGuide.signature(left) != FlickGuide.signature(lifted))
     }
 
     @Test

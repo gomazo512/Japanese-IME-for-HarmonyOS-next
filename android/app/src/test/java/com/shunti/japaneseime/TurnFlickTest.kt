@@ -42,6 +42,8 @@ class TurnFlickTest {
             return this
         }
 
+        fun label(): String = engine.node.label
+
         fun up(afterMs: Long = 100): String = engine.release(time + afterMs).output
     }
 
@@ -91,6 +93,18 @@ class TurnFlickTest {
         // 中央で離せばタップ、第一方向へ戻ればその字
         assertEquals("な", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).up())
         assertEquals("に", Stroke("なにぬねの").to(-32f, 0f).to(0f, 0f).to(-32f, 0f).up())
+        // 遠くまでフリックしてから中央へ戻し、別の向きへ変える場合も途中の選択が
+        // 指に追従する (最初に選んだ文字のままにならない。2026-12-28 実機報告)
+        val s = Stroke("なにぬねの").to(-60f, 0f)
+        assertEquals("に", s.label())
+        s.to(0f, 0f)
+        assertEquals("な", s.label())
+        s.to(0f, -60f)
+        assertEquals("ぬ", s.label())
+        assertEquals("ぬ", s.up())
+        val s2 = Stroke("なにぬねの").to(60f, 0f).to(0f, 0f).to(0f, -60f)
+        assertEquals("ぬ", s2.label())
+        assertEquals("ぬ", s2.up())
     }
 
     @Test fun turnNumber() {

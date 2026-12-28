@@ -19,12 +19,24 @@ object FlickGuide {
         if (enabled) -ABOVE_OFFSET_ROWS * rowPitch else 0f
 
     /**
-     * attached dialog 型ポップアップへ渡す原点。ポップアップ座標は親ウィンドウ相対のため、
-     * 画面座標の配置原点 ([screenX], [screenY]) からウィンドウの画面位置
-     * ([windowX], [windowY]) を引く。引かないとウィンドウ上端分だけ下へずれて二重に見える。
+     * ポップアップへ渡す原点。attached dialog 型でも showAtLocation の座標は
+     * 画面座標そのもので、親ウィンドウの画面位置を引くとその分だけ上へずれて
+     * 画面の上の方に出てしまう (2026-12-28 実機報告: 上部表示オン／オフとも
+     * 変な位置)。配置原点 ([screenX], [screenY]) をそのまま渡す。
      */
-    fun popupOrigin(screenX: Float, screenY: Float, windowX: Int, windowY: Int): Pair<Int, Int> =
-        (screenX - windowX).toInt() to (screenY - windowY).toInt()
+    fun popupOrigin(screenX: Float, screenY: Float): Pair<Int, Int> =
+        screenX.toInt() to screenY.toInt()
+
+    /**
+     * 配置済みガイドの署名。選択・字・位置・寸法のどれかが変われば変わる。
+     * ポップアップは署名が変わったときだけ中身を作り直す (同じ寸法・位置の
+     * update と invalidate だけでは選択の変化が描き直されず、最初に選んだ
+     * 文字のまま追従しないことがあった。2026-12-27〜28 実機報告)。
+     */
+    fun signature(placed: List<Placed>): String =
+        placed.joinToString(";") {
+            "${it.label},${it.cx.toInt()},${it.cy.toInt()},${it.w.toInt()},${it.h.toInt()},${it.selected},${it.kind}"
+        }
 
     enum class Kind {
         /** キー大の泡 (中央と上下左右) */

@@ -124,6 +124,88 @@ class FlickGuideTest {
     }
 
     @Test
+    fun placeAtKeyKeepsCenterExactlyOnKey() {
+        // オフ (キー位置) は Mozkey 方式のビュー内配置。全体をずらすクランプを
+        // しないので、中央セルは押したキーの中心とぴったり重なり、上下左右は
+        // 隣キーの位置に来る (ポップアップ座標変換による下ずれが起きない)
+        val placed = FlickGuide.placeAtKey(
+            cross(selectedDir = 1), 250f, 200f,
+            viewW = 500f, viewH = 328f, overflowTop = 80f, overflowBottom = 40f, cellH = 74f,
+        )
+        val byLabel = placed.associateBy { it.label }
+        assertEquals(250f, byLabel.getValue("あ").cx, 0.01f)
+        assertEquals(200f, byLabel.getValue("あ").cy, 0.01f)
+        assertEquals(150f, byLabel.getValue("い").cx, 0.01f)
+        assertEquals(120f, byLabel.getValue("う").cy, 0.01f)
+        assertEquals(350f, byLabel.getValue("え").cx, 0.01f)
+        assertEquals(280f, byLabel.getValue("お").cy, 0.01f)
+        assertTrue(byLabel.getValue("い").selected)
+        // 選択が変われば選択セルも変わる (再描画でそのまま追従する)
+        val moved = FlickGuide.placeAtKey(
+            cross(selectedDir = 4), 250f, 200f,
+            viewW = 500f, viewH = 328f, overflowTop = 80f, overflowBottom = 40f, cellH = 74f,
+        ).associateBy { it.label }
+        assertTrue(moved.getValue("お").selected)
+        assertTrue(!moved.getValue("い").selected)
+        assertEquals(200f, moved.getValue("あ").cy, 0.01f)
+    }
+
+    @Test
+    fun placeAtKeyShrinksTopAndBottomBubblesIntoOverflow() {
+        // 最上段のキー: 上泡は候補帯 (overflowTop) の中へ、下辺を固定して縮む。
+        // 中央と左右は動かない (Mozkey の drawFlickPreview と同じ)
+        val top = FlickGuide.placeAtKey(
+            cross(), 250f, 44f,
+            viewW = 500f, viewH = 328f, overflowTop = 60f, overflowBottom = 0f, cellH = 74f,
+        ).associateBy { it.label }
+        assertEquals(44f, top.getValue("あ").cy, 0.01f)
+        val up = top.getValue("う")
+        assertEquals(-60f, up.cy - up.h / 2, 0.01f)          // 上辺は候補帯の上端まで
+        assertEquals(44f - 80f + 37f, up.cy + up.h / 2, 0.01f) // 下辺は通常位置のまま
+        assertTrue(up.h < 74f)
+        // 最下段のキー: 下泡は下余白 (overflowBottom) の中へ、上辺を固定して縮む
+        val bottom = FlickGuide.placeAtKey(
+            cross(), 250f, 270f,
+            viewW = 500f, viewH = 328f, overflowTop = 60f, overflowBottom = 20f, cellH = 74f,
+        ).associateBy { it.label }
+        assertEquals(270f, bottom.getValue("あ").cy, 0.01f)
+        val down = bottom.getValue("お")
+        assertEquals(348f, down.cy + down.h / 2, 0.01f)       // 下辺はビュー高さ+下余白まで
+        assertEquals(270f + 80f - 37f, down.cy - down.h / 2, 0.01f)
+        assertTrue(down.h < 74f)
+        // はみ出し先が無くても下限 (キー高さの0.45倍) までは縮めて出す
+        val noRoom = FlickGuide.placeAtKey(
+            cross(), 250f, 44f,
+            viewW = 500f, viewH = 328f, overflowTop = 0f, overflowBottom = 0f, cellH = 74f,
+        ).associateBy { it.label }
+        assertEquals(74f * 0.45f, noRoom.getValue("う").h, 0.01f)
+    }
+
+    @Test
+    fun placeAtKeyClampsSideCellsAndMarksInsideKeyboard() {
+        // 左端寄りのキーでも左泡はキーボード幅の中へ寄り、中央は動かない
+        val placed = FlickGuide.placeAtKey(
+            cross(), 110f, 200f,
+            viewW = 500f, viewH = 328f, overflowTop = 80f, overflowBottom = 40f, cellH = 74f,
+        ).associateBy { it.label }
+        assertEquals(110f, placed.getValue("あ").cx, 0.01f)
+        assertEquals(47f, placed.getValue("い").cx, 0.01f)   // 左辺が0に付く
+        // ターンの印も描画可能域 (候補帯〜下余白) の中へ寄る
+        val cells = FlickGuide.turn(naTree(), 94f, 74f, 100f, 80f, 6f)
+        val turnPlaced = FlickGuide.placeAtKey(
+            cells, 250f, 44f,
+            viewW = 500f, viewH = 328f, overflowTop = 60f, overflowBottom = 0f, cellH = 74f,
+        )
+        assertTrue(turnPlaced.all { it.cx - it.w / 2 >= -0.01f && it.cx + it.w / 2 <= 500.01f })
+        assertTrue(turnPlaced.filter { it.kind == FlickGuide.Kind.MARK }
+            .all { it.cy - it.h / 2 >= -60.01f && it.cy + it.h / 2 <= 328.01f })
+        // 中央 (な) は最上段でもキー中心のまま
+        val center = turnPlaced.single { it.label == "な" }
+        assertEquals(250f, center.cx, 0.01f)
+        assertEquals(44f, center.cy, 0.01f)
+    }
+
+    @Test
     fun popupOriginIsScreenCoordinates() {
         // showAtLocation の座標は画面座標そのもの。親ウィンドウの画面位置を引くと
         // その分だけ上へずれて、上部表示オン／オフとも画面の上の方に出た

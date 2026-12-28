@@ -7,7 +7,12 @@ package com.shunti.japaneseime
  * セルの中心間隔はキー配置のピッチそのものなので、隣のキーと重なる位置・間隔になる。
  * ターン中も十字は残り、選択中の泡が現在の選択 (例: にゅ) を表示し、
  * 曲げる先は泡の外側の小さいセル (ゃ ゅ ょ) と角の丸い印 (゛ ゜ 小・う・数字) で出す。
- * 表示はポップアップで候補帯・キーボードの上へはみ出せる。配置のクランプは画面全体に対してだけ行う。
+ * 「キーの上に出す」がオンのときはポップアップで候補帯・キーボードの上へはみ出せる
+ * (配置のクランプは画面全体に対してだけ行う)。オフのときは Mozkey と同じく
+ * ポップアップを使わず、キーボードのビュー内座標でそのまま描く ([placeAtKey])。
+ * ポップアップ座標の変換が入らない分、中央セルが押したキーとぴったり重なり、
+ * 選択の変化は通常の再描画でそのまま追従する (2026-12-28 実機報告: ポップアップ
+ * 表示では位置が少し下にずれ、指の操作に追従しなかった)。
  */
 object FlickGuide {
 
@@ -103,6 +108,55 @@ object FlickGuide {
         if (minX + shiftX < margin) shiftX = margin - minX
         if (minY + shiftY < margin) shiftY = margin - minY
         return raw.map { Placed(it.label, it.cx + shiftX, it.cy + shiftY, it.w, it.h, it.selected, it.kind) }
+    }
+
+    /**
+     * 「キーの上に出す」オフ時の配置 (Mozkey の drawFlickPreview / drawTurnGuide 方式)。
+     * 中央セルは押したキーの中心 ([centerX], [centerY]、ビュー内座標) にそのまま重ね、
+     * 全体をずらすクランプはしない。はみ出しの扱いも Mozkey と同じで、
+     * 左右はセルごとにキーボード幅 [viewW] の中へ寄せ、上下はビュー外へ出てよい量
+     * ([overflowTop] = 候補帯などビューの上にある描画可能域、[overflowBottom] = 下の余白)
+     * を超える泡・セルだけを、キー側の辺を固定して高さを縮める (下限はキー高さ
+     * [cellH] の 0.45 倍。Mozkey の minimum と同じ)。印は描画可能域の中へ寄せる。
+     */
+    fun placeAtKey(
+        cells: List<Cell>,
+        centerX: Float,
+        centerY: Float,
+        viewW: Float,
+        viewH: Float,
+        overflowTop: Float,
+        overflowBottom: Float,
+        cellH: Float,
+    ): List<Placed> {
+        val topLimit = -overflowTop
+        val bottomLimit = viewH + overflowBottom
+        val minH = cellH * 0.45f
+        return cells.map { c ->
+            var cx = centerX + c.dx
+            var cy = centerY + c.dy
+            var h = c.h
+            if (c.kind == Kind.MARK) {
+                val r = c.w / 2
+                cx = cx.coerceIn(r, (viewW - r).coerceAtLeast(r))
+                cy = cy.coerceIn(topLimit + r, (bottomLimit - r).coerceAtLeast(topLimit + r))
+            } else {
+                if (cx - c.w / 2 < 0f) cx = c.w / 2
+                if (cx + c.w / 2 > viewW) cx = viewW - c.w / 2
+                val top = cy - h / 2
+                val bottom = cy + h / 2
+                if (top < topLimit) {
+                    // 上の泡: 下辺 (キー側) を固定して縮める。入り切らなければ下限で止める
+                    h = (bottom - topLimit).coerceAtLeast(minH.coerceAtMost(c.h))
+                    cy = bottom - h / 2
+                } else if (bottom > bottomLimit) {
+                    // 下の泡: 上辺 (キー側) を固定して縮める
+                    h = (bottomLimit - top).coerceAtLeast(minH.coerceAtMost(c.h))
+                    cy = top + h / 2
+                }
+            }
+            Placed(c.label, cx, cy, c.w, h, c.selected, c.kind)
+        }
     }
 
     /**

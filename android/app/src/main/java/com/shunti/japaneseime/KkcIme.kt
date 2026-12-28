@@ -309,6 +309,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val mv = MenuView(this, this, ::tick).also { it.theme = theme; it.totalH = kbH }
         val vp = VoicePanel(this, ::tick).also { it.host = this; it.theme = theme; it.totalH = kbH; it.visibility = View.GONE; it.learn = voiceLearn }
         val frame = FrameLayout(this).apply {
+            // フリックガイド (キーの上に出す=オフ) が候補帯・下余白へはみ出して描けるよう
+            // クリッピングを切る (Mozkey と同じ。ガイドはビュー内描画で、親が切ると
+            // 最上段の上泡・最下段の下泡が欠ける)
+            clipChildren = false
+            clipToPadding = false
             addView(kb)
             addView(qw)
             addView(gd)
@@ -367,6 +372,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val adjBar = buildAdjustBar(dp)
         val blk = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false   // フリックガイドのはみ出し描画用 (frame と同じ理由)
+            clipToPadding = false
             setBackgroundColor(theme.getValue("panelBg"))
             if (floating) addView(DragHandle(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (20 * dp).toInt()))
             addView(adjBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (42 * dp).toInt()))
@@ -374,7 +381,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             addView(strip)
             addView(frame)
         }
-        val r = FrameLayout(this)
+        val r = FrameLayout(this).apply {
+            clipChildren = false   // フリックガイドのはみ出し描画用 (frame と同じ理由)
+            clipToPadding = false
+        }
         if (floating) {
             // 窓は画面いっぱいの高さにして中は透明。触れられるのはキーボードの所だけ (onComputeInsets)
             val w = screenW * floatWidthPercent() / 100

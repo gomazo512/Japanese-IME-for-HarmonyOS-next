@@ -248,10 +248,13 @@ class KeyboardView(
      * 現在の選択を表示し、曲げる先は小さいセルと角の丸い印で出す。トリム中は指の下の
      * 文字キーに「っ」の泡を出す。
      *
-     * 表示はポップアップ (ATOK 式) で、候補帯・キーボードの上へはみ出せる。
-     * 「キーの上に出す」がオンなら中央セルが対象キーのちょうど2段上になる
-     * (キーボード内に収めるためのクランプはしない。画面端でだけ寄せる)。
-     * ポップアップが出せないときは従来どおりビュー内に描く。
+     * 「キーの上に出す」がオフのときは Mozkey と同じ方式で、ポップアップを使わず
+     * ビュー内座標のまま描く。中央セルは押したキーにぴったり重なり、選択の変化は
+     * 通常の再描画 (フリック方向・ターン選択が変わるたびの invalidate) で追従する。
+     * 上下の泡は候補帯・下余白へはみ出せるよう、親側でクリッピングを切ってある
+     * (KkcIme の frame / block / root)。はみ出し量はウィンドウ内位置から求める。
+     * オン (2段上) のときだけ従来のポップアップ表示で、ポップアップが出せない
+     * ときの代替としてビュー内にも描く。
      */
     private class GuideSpec(val cells: List<FlickGuide.Cell>, val cx: Float, val cy: Float, val cellH: Float)
 
@@ -300,23 +303,39 @@ class KeyboardView(
     }
 
     /**
-     * ビュー内描画はポップアップが出せないときの代替だけにする。
-     * ポップアップ表示中にも描くと、座標系の違いでずれたガイドが二重に見える
-     * (2026-12-27 実機報告)。ポップアップは attached dialog 型で IME の上に出ることを
-     * 実機で確認済みのため、表示中はポップアップ側だけに任せる。
+     * ガイドのビュー内描画。
+     * オフ (キー位置) ではこれが本表示で、ポップアップは使わない (Mozkey 方式)。
+     * 配置はビュー内座標そのままなので中央セルが押したキーとずれず、onDraw の
+     * たびにいまのフリック方向・ターン選択で描くため指に追従する。
+     * オン (2段上) ではポップアップが出せないときの代替だけにする。ポップアップ
+     * 表示中にも描くと、座標系の違いでずれたガイドが二重に見える
+     * (2026-12-27 実機報告)。
      */
     private fun drawFlickGuide(canvas: Canvas, colW: Float, k: Float) {
-        if (guidePopup?.isShowing == true) return
+        if (guideAbove && guidePopup?.isShowing == true) return
         val spec = guideSpec(colW) ?: return
-        val loc = IntArray(2)
-        getLocationOnScreen(loc)
-        val dm = resources.displayMetrics
-        val placed = FlickGuide.place(
-            spec.cells, loc[0] + spec.cx, loc[1] + spec.cy,
-            dm.widthPixels.toFloat(), dm.heightPixels.toFloat(), 2 * dp,
-            offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
-        ).map {
-            FlickGuide.Placed(it.label, it.cx - loc[0], it.cy - loc[1], it.w, it.h, it.selected, it.kind)
+        val placed = if (!guideAbove) {
+            // はみ出し可能量は IME ウィンドウ内での位置から求める (Mozkey の
+            // overflowTop / overflowBottom 相当。上は候補帯など、下は下余白)
+            val loc = IntArray(2)
+            getLocationInWindow(loc)
+            val overflowTop = loc[1].toFloat().coerceAtLeast(0f)
+            val overflowBottom = (rootView.height - loc[1] - height).toFloat().coerceAtLeast(0f)
+            FlickGuide.placeAtKey(
+                spec.cells, spec.cx, spec.cy,
+                width.toFloat(), height.toFloat(), overflowTop, overflowBottom, spec.cellH,
+            )
+        } else {
+            val loc = IntArray(2)
+            getLocationOnScreen(loc)
+            val dm = resources.displayMetrics
+            FlickGuide.place(
+                spec.cells, loc[0] + spec.cx, loc[1] + spec.cy,
+                dm.widthPixels.toFloat(), dm.heightPixels.toFloat(), 2 * dp,
+                offsetY = FlickGuide.aboveOffsetY(rowH, guideAbove),
+            ).map {
+                FlickGuide.Placed(it.label, it.cx - loc[0], it.cy - loc[1], it.w, it.h, it.selected, it.kind)
+            }
         }
         drawGuideCells(canvas, placed, spec.cellH, theme, dp, big, small, keyPaint, outline, rect)
         // 字の大きさをキー描画用に戻す (次の onDraw で当て直すが、念のため)
@@ -330,7 +349,8 @@ class KeyboardView(
      * 上の段のキーでも中央がちょうど2段上になり、候補帯・アプリ側へはみ出して表示される。
      */
     private fun updateGuidePopup() {
-        if (!guide || width == 0) {
+        // オフ (キー位置) はビュー内描画が本表示でポップアップを使わない (Mozkey 方式)
+        if (!guide || !guideAbove || width == 0) {
             dismissGuidePopup()
             return
         }
@@ -455,7 +475,9 @@ class KeyboardView(
                     }
                     changed = feedTurnOrTrim(e.getX(i), e.getY(i), e.eventTime) || changed
                     if (trim.any { it.armed }) cancelLong()
-                    if (changed) invalidate()
+                    // トリム成立中は「っ」泡が指の下のキーへ移るので、成立状態が
+                    // 変わらなくても移動のたびに描き直して追従させる
+                    if (changed || (guide && trim.any { it.armed })) invalidate()
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {

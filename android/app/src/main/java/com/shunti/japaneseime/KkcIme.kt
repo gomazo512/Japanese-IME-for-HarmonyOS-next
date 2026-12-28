@@ -1209,20 +1209,6 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         render()
     }
 
-    /** 貼り付けのチップの字: 小さい「貼り付け」を色の字で、その後ろにコピーした文 (キーボードの 2 色の見た目に合わせ、絵文字の印は使わない) */
-    private fun clipLabel(preview: String): CharSequence {
-        if (preview.isEmpty()) {   // 中身の見えない「貼り付け」だけのチップ: 色の字で普通の大きさ
-            return android.text.SpannableString("貼り付け").apply {
-                setSpan(android.text.style.ForegroundColorSpan(theme.getValue("accent")), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
-        val head = "貼り付け  "
-        return android.text.SpannableStringBuilder(head + preview).apply {
-            setSpan(android.text.style.ForegroundColorSpan(theme.getValue("accent")), 0, head.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(android.text.style.RelativeSizeSpan(0.7f), 0, head.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-    }
-
     // ---------------------------------------------------------------- InputHandler.Host
     override fun post(r: () -> Unit) {
         main.post(r)
@@ -1472,6 +1458,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
         val chips = ArrayList<Pair<String, () -> Unit>>()
         var micAt = -1
+        var clipAt = -1   // 新しいコピーのチップの位置 (画像・動画は見本付きピル型で出す)
         val suggAt = HashSet<Int>()   // 提案のチップ (強調色に ✦)
         if (input.inputState != InputHandler.InputState.IDLE) {
             for ((i, s) in input.candidates.withIndex()) chips.add((if (s == input.typoTop) "“$s”" else s) to { input.commitCandidate(i) })
@@ -1531,10 +1518,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                     c.text.replace('\n', ' ').let { if (it.length > 14) it.take(14) + "…" else it }
                 } else ClipIntake.preview(c.kind, c.name)
                 chips.add(CLIP_PREFIX + preview to { pasteClip(c) })
+                clipAt = chips.size - 1
             }
             for (v in input.latinVariantChips) chips.add(v to { input.commitLatinVariant(v) })
             for ((i, s) in input.predictions.withIndex()) chips.add(s to { input.commitPrediction(i) })
-            // 新しいコピーのチップが無いときも、帯の端にいつも「貼り付け」を置く (中身を読めない端末でも、ここから貼り付けられる)
+            // 新しいコピーのチップが無いときも、帯の端にいつも貼り付け (アイコンだけ) を置く (中身を読めない端末でも、ここから貼り付けられる)
             if (freshClip == null) chips.add(CLIP_PREFIX to { pasteFromClipboard() })
         }
         b.removeAllViews()
@@ -1549,7 +1537,14 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             val candIndex = candAt[i]
             val surface = if (candIndex != null) input.candidates.getOrNull(candIndex) else null
             val tv = TextView(this).apply {
-                text = if (c.first == MIC_MARK) "" else if (c.first.startsWith(CLIP_PREFIX)) clipLabel(c.first.removePrefix(CLIP_PREFIX)) else c.first
+                // 貼り付けチップは Gboard のようにピル型で出す。「貼り付け」の字は付けず、
+                // 画像・動画は見本+名前、文はクリップボードのアイコン+冒頭の文
+                val isClipChip = c.first.startsWith(CLIP_PREFIX)
+                val fresh = if (i == clipAt) freshClip else null
+                val thumb = fresh?.let { clipThumb(it) }
+                val pillLabel = if (isClipChip) ClipChip.label(c.first.removePrefix(CLIP_PREFIX)) else null
+                val pillThumb = pillLabel != null && fresh != null && ClipChip.showsThumbnail(fresh.kind, thumb != null)
+                text = if (c.first == MIC_MARK) "" else pillLabel ?: c.first
                 if (c.first == MIC_MARK) setCompoundDrawablesRelativeWithIntrinsicBounds(
                     getDrawable(R.drawable.ic_mic)?.mutate()?.apply { setTint(theme.getValue("accent")) }, null, null, null)
                 typeface = JpFont.get(context)
@@ -1572,6 +1567,25 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                         setStroke((1 * dp).toInt().coerceAtLeast(1), theme.getValue("accent"))
                     }, 0, (6 * dp).toInt(), 0, (6 * dp).toInt())
                 }
+                if (pillLabel != null) {
+                    if (pillThumb && thumb != null) {
+                        val sizePx = (ClipChip.thumbDp(settings.candidateRowDp) * dp).toInt()
+                        setCompoundDrawablesRelativeWithIntrinsicBounds(
+                            ClipThumbDrawable(thumb, sizePx, 6 * dp), null, null, null)
+                    } else {
+                        setCompoundDrawablesRelativeWithIntrinsicBounds(
+                            getDrawable(R.drawable.ic_clipboard)?.mutate()?.apply {
+                                setTint(theme.getValue("accent"))
+                            }, null, null, null)
+                    }
+                    compoundDrawablePadding = (8 * dp).toInt()
+                    background = android.graphics.drawable.InsetDrawable(
+                        android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 18 * dp
+                            setColor(theme.getValue("candidateBg"))
+                        }, 0, (4 * dp).toInt(), 0, (4 * dp).toInt())
+                    contentDescription = if (pillLabel.isEmpty()) "貼り付け" else "貼り付け: $pillLabel"
+                }
                 if (surface != null && input.inferredCandidates.contains(surface)) {
                     val dotPx = (5 * dp).toInt().coerceAtLeast(1)
                     val dot = android.graphics.drawable.GradientDrawable().apply {
@@ -1582,7 +1596,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                     setCompoundDrawablesRelative(dot, null, null, null)
                     compoundDrawablePadding = (4 * dp).toInt()
                 }
-                setPadding((12 * dp).toInt(), 0, (12 * dp).toInt(), 0)
+                when {
+                    pillThumb -> setPadding((6 * dp).toInt(), 0, (14 * dp).toInt(), 0)
+                    pillLabel.isNullOrEmpty() -> setPadding((12 * dp).toInt(), 0, (12 * dp).toInt(), 0)
+                    else -> setPadding((10 * dp).toInt(), 0, (14 * dp).toInt(), 0)
+                }
                 gravity = Gravity.CENTER_VERTICAL
                 setOnClickListener {
                     tick()
@@ -1622,8 +1640,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 ?: (resources.displayMetrics.widthPixels * effectiveWidth().widthPercent / 100 - (44 * dp).toInt()))
                 .coerceAtLeast((80 * dp).toInt())
             val widths = chipViews.map { tv ->
-                (tv.paint.measureText(tv.text.toString()) + 24 * dp +
-                    if (tv.compoundDrawablesRelative.any { it != null }) 16 * dp else 0f).toInt()
+                val drawW = tv.compoundDrawablesRelative.filterNotNull()
+                    .sumOf { it.intrinsicWidth.coerceAtLeast(0) } +
+                    if (tv.compoundDrawablesRelative.any { it != null }) tv.compoundDrawablePadding else 0
+                (tv.paint.measureText(tv.text.toString()) + tv.paddingLeft + tv.paddingRight + drawW).toInt()
             }
             for (rowIdx in CandidatePacking.pack(widths, avail, rows)) {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

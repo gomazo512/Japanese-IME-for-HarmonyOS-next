@@ -11,13 +11,16 @@ package com.shunti.japaneseime
  * 十字 (中央＋上下左右) を出し、フリックで文字を選んだら選択中の字だけを大きな
  * 円でキーの上に出す ([gboardCross] / [gboardSelected]、2026-12-28 和之さん要望)。
  * ターン中は選択中の複合字 (にゃ・のう等) を大きな円に出し、曲げる先は円の縁の
- * 小さい印で出す。ポップアップで候補帯・キーボードの上へはみ出せる
- * (配置のクランプは画面全体に対してだけ行う)。
- * オフのときは Mozkey と同じくポップアップを使わず、キーボードのビュー内座標で
- * そのまま描く ([placeAtKey])。ポップアップ座標の変換が入らない分、中央セルが
- * 押したキーとぴったり重なり、選択の変化は通常の再描画でそのまま追従する
- * (2026-12-28 実機報告: ポップアップ表示では位置が少し下にずれ、指の操作に
- * 追従しなかった)。
+ * 小さい印で出す。配置は [placeAbove] で、ビュー内座標のまま上へずらし、
+ * 候補帯へはみ出せる範囲 (overflowTop) に収まるよう全体を寄せる。
+ * オフのときは Mozkey と同じく、キーボードのビュー内座標でそのまま描く
+ * ([placeAtKey])。
+ * どちらもポップアップを使わない。ポップアップは親ウィンドウの decor 基準で
+ * 配置されるのに画面座標を渡していたため位置が下へずれ (上へのずらしが相殺
+ * されてキーと同じ位置に見えた)、表示中の setContentView は無効で中身の
+ * 差し替えが効かず、窓の位置・寸法更新だけが効いて選択の変化が描き直され
+ * なかったため (2026-12-28 実機報告)。ビュー内描画なら
+ * 位置はビュー内座標そのままで、選択の変化は通常の再描画でそのまま追従する。
  */
 object FlickGuide {
 
@@ -96,24 +99,34 @@ object FlickGuide {
     }
 
     /**
-     * ポップアップへ渡す原点。attached dialog 型でも showAtLocation の座標は
-     * 画面座標そのもので、親ウィンドウの画面位置を引くとその分だけ上へずれて
-     * 画面の上の方に出てしまう (2026-12-28 実機報告: 上部表示オン／オフとも
-     * 変な位置)。配置原点 ([screenX], [screenY]) をそのまま渡す。
+     * 「キーの上に出す」オン時の配置 (ビュー内座標)。[cells] の中心を押したキー
+     * ([centerX], [centerY]) から [offsetY] (負で上) ずらして置き、外接矩形が
+     * キーボード幅 [viewW] と、ビューの上へはみ出せる量 [overflowTop] (候補帯など)
+     * の中に入るよう全体を寄せる。円の形は崩さない (縮めない)。
+     * 最上段のキーでも円の上端は候補帯の上端で止まり、中心はキーより上に残る。
      */
-    fun popupOrigin(screenX: Float, screenY: Float): Pair<Int, Int> =
-        screenX.toInt() to screenY.toInt()
-
-    /**
-     * 配置済みガイドの署名。選択・字・位置・寸法のどれかが変われば変わる。
-     * ポップアップは署名が変わったときだけ中身を作り直す (同じ寸法・位置の
-     * update と invalidate だけでは選択の変化が描き直されず、最初に選んだ
-     * 文字のまま追従しないことがあった。2026-12-27〜28 実機報告)。
-     */
-    fun signature(placed: List<Placed>): String =
-        placed.joinToString(";") {
-            "${it.label},${it.cx.toInt()},${it.cy.toInt()},${it.w.toInt()},${it.h.toInt()},${it.selected},${it.kind}"
+    fun placeAbove(
+        cells: List<Cell>,
+        centerX: Float,
+        centerY: Float,
+        offsetY: Float,
+        viewW: Float,
+        overflowTop: Float,
+    ): List<Placed> {
+        if (cells.isEmpty()) return emptyList()
+        val raw = cells.map { c ->
+            Placed(c.label, centerX + c.dx, centerY + offsetY + c.dy, c.w, c.h, c.selected, c.kind)
         }
+        val minX = raw.minOf { it.cx - it.w / 2 }
+        val maxX = raw.maxOf { it.cx + it.w / 2 }
+        val minY = raw.minOf { it.cy - it.h / 2 }
+        var shiftX = 0f
+        if (minX < 0f) shiftX = -minX
+        if (maxX + shiftX > viewW) shiftX = viewW - maxX
+        if (minX + shiftX < 0f) shiftX = -minX   // 幅より広いときは左寄せ
+        val shiftY = if (minY < -overflowTop) -overflowTop - minY else 0f
+        return raw.map { Placed(it.label, it.cx + shiftX, it.cy + shiftY, it.w, it.h, it.selected, it.kind) }
+    }
 
     enum class Kind {
         /** キー大の泡 (中央と上下左右) */
@@ -157,39 +170,6 @@ object FlickGuide {
         val kind: Kind,
     )
 
-    /**
-     * [cells] を中央 ([centerX], [centerY]) に配置し、外接矩形が [margin] を残して
-     * [viewW]×[viewH] の中に入るよう全体をずらす。
-     * [offsetY] は指で隠れないよう全体を上下へずらす量 (負で上へ)。ずらした後も画面端クランプは効く。
-     */
-    fun place(
-        cells: List<Cell>,
-        centerX: Float,
-        centerY: Float,
-        viewW: Float,
-        viewH: Float,
-        margin: Float,
-        offsetY: Float = 0f,
-    ): List<Placed> {
-        if (cells.isEmpty()) return emptyList()
-        val raw = cells.map { c ->
-            Placed(c.label, centerX + c.dx, centerY + offsetY + c.dy, c.w, c.h, c.selected, c.kind)
-        }
-        val minX = raw.minOf { it.cx - it.w / 2 }
-        val maxX = raw.maxOf { it.cx + it.w / 2 }
-        val minY = raw.minOf { it.cy - it.h / 2 }
-        val maxY = raw.maxOf { it.cy + it.h / 2 }
-        var shiftX = 0f
-        var shiftY = 0f
-        if (minX < margin) shiftX = margin - minX
-        if (maxX + shiftX > viewW - margin) shiftX = viewW - margin - maxX
-        if (minY < margin) shiftY = margin - minY
-        if (maxY + shiftY > viewH - margin) shiftY = viewH - margin - maxY
-        // ずらしても入り切らない (セル3つ分より狭い) ときは左上寄せで切れを最小にする
-        if (minX + shiftX < margin) shiftX = margin - minX
-        if (minY + shiftY < margin) shiftY = margin - minY
-        return raw.map { Placed(it.label, it.cx + shiftX, it.cy + shiftY, it.w, it.h, it.selected, it.kind) }
-    }
 
     /**
      * 「キーの上に出す」オフ時の配置 (Mozkey の drawFlickPreview / drawTurnGuide 方式)。

@@ -3,16 +3,12 @@ package com.shunti.japaneseime
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.widget.PopupWindow
 import kotlin.math.abs
 
 /**
@@ -70,8 +66,6 @@ class KeyboardView(
     private var turn: TurnEngine? = null          // ターンフリック判定中 (かなキーだけ)
     private var turnRoot: TurnNode? = null        // ターン中の根 (ガイドが十字か追従表示かの判別)
     private var trim: List<TrimTracker> = emptyList()  // トリム判定中 (分割時は左右ブロック分)
-    private var guidePopup: PopupWindow? = null       // ガイドのポップアップ (候補帯より上へはみ出せる)
-    private var guideShownSignature: String? = null   // 表示中ガイドの署名 (変わったら中身を作り直す)
     private val turnRoots = HashMap<String, TurnNode?>()
     private var lastAlpha = ""  // 英字: 最後に打った小文字 (a/A キーで大文字にする)
 
@@ -255,7 +249,10 @@ class KeyboardView(
      * (KkcIme の frame / block / root)。はみ出し量はウィンドウ内位置から求める。
      * オン (キーの上) のときは Gboard 式で、押した直後は円形ガイドの中に十字を、
      * 文字を選んだら選択中の字 (ターン中は にゃ・のう 等) を大きな円でキーの上に
-     * 出す。ポップアップ表示で、ポップアップが出せないときの代替としてビュー内にも描く。
+     * 出す。配置はビュー内座標のまま上へずらす ([FlickGuide.placeAbove])。
+     * ポップアップは使わない (decor 基準配置に画面座標を渡していたため位置が
+     * 下へずれてキーと同じ位置に見え、表示中の setContentView は無効で選択の
+     * 変化も描き直されなかった。2026-12-28 実機報告)。
      */
     private class GuideSpec(
         val cells: List<FlickGuide.Cell>,
@@ -357,138 +354,35 @@ class KeyboardView(
     }
 
     /**
-     * ガイドのビュー内描画。
-     * オフ (キー位置) ではこれが本表示で、ポップアップは使わない (Mozkey 方式)。
-     * 配置はビュー内座標そのままなので中央セルが押したキーとずれず、onDraw の
-     * たびにいまのフリック方向・ターン選択で描くため指に追従する。
-     * オン (キーの上) ではポップアップが出せないときの代替だけにする。ポップアップ
-     * 表示中にも描くと、座標系の違いでずれたガイドが二重に見える
-     * (2026-12-27 実機報告)。
+     * ガイドのビュー内描画 (オン・オフとも本表示。ポップアップは使わない)。
+     * 配置はビュー内座標そのままなので、オンでは円の中心が押したキーより
+     * 上に来て、オフでは中央セルが押したキーとぴったり重なる。onDraw の
+     * たびにいまのフリック方向・ターン選択で描くため、フリックで選択が
+     * 変われば表示もそのまま変わる。
      */
     private fun drawFlickGuide(canvas: Canvas, colW: Float, k: Float) {
-        if (guideAbove && guidePopup?.isShowing == true) return
         val spec = guideSpec(colW) ?: return
-        val placed = if (!guideAbove) {
-            // はみ出し可能量は IME ウィンドウ内での位置から求める (Mozkey の
-            // overflowTop / overflowBottom 相当。上は候補帯など、下は下余白)
-            val loc = IntArray(2)
-            getLocationInWindow(loc)
-            val overflowTop = loc[1].toFloat().coerceAtLeast(0f)
+        // はみ出し可能量は IME ウィンドウ内での位置から求める (Mozkey の
+        // overflowTop / overflowBottom 相当。上は候補帯など、下は下余白)
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        val overflowTop = loc[1].toFloat().coerceAtLeast(0f)
+        val placed = if (guideAbove) {
+            FlickGuide.placeAbove(
+                spec.cells, spec.cx, spec.cy, spec.offsetY,
+                width.toFloat(), overflowTop,
+            )
+        } else {
             val overflowBottom = (rootView.height - loc[1] - height).toFloat().coerceAtLeast(0f)
             FlickGuide.placeAtKey(
                 spec.cells, spec.cx, spec.cy,
                 width.toFloat(), height.toFloat(), overflowTop, overflowBottom, spec.cellH,
             )
-        } else {
-            val loc = IntArray(2)
-            getLocationOnScreen(loc)
-            val dm = resources.displayMetrics
-            FlickGuide.place(
-                spec.cells, loc[0] + spec.cx, loc[1] + spec.cy,
-                dm.widthPixels.toFloat(), dm.heightPixels.toFloat(), 2 * dp,
-                offsetY = spec.offsetY,
-            ).map {
-                FlickGuide.Placed(it.label, it.cx - loc[0], it.cy - loc[1], it.w, it.h, it.selected, it.kind)
-            }
         }
         drawGuideCells(canvas, placed, spec.cellH, theme, dp, big, small, keyPaint, outline, rect)
         // 字の大きさをキー描画用に戻す (次の onDraw で当て直すが、念のため)
         big.textSize = 22 * dp * k
         small.textSize = 13 * dp * k
-    }
-
-    /**
-     * ガイドのポップアップをいまの状態に合わせる (押す・動かす・離すのたびに呼ぶ)。
-     * 中心は対象キーの中心＋上へのずらし (Gboard 式の円の分) で、配置のクランプは画面全体に対してだけ行うため、
-     * 上の段のキーでも候補帯・アプリ側へはみ出して表示される。
-     */
-    private fun updateGuidePopup() {
-        // オフ (キー位置) はビュー内描画が本表示でポップアップを使わない (Mozkey 方式)
-        if (!guide || !guideAbove || width == 0) {
-            dismissGuidePopup()
-            return
-        }
-        val spec = guideSpec(colW())
-        if (spec == null || windowToken == null) {
-            dismissGuidePopup()
-            return
-        }
-        val loc = IntArray(2)
-        getLocationOnScreen(loc)
-        val dm = resources.displayMetrics
-        val placed = FlickGuide.place(
-            spec.cells,
-            loc[0] + spec.cx,
-            loc[1] + spec.cy,
-            dm.widthPixels.toFloat(), dm.heightPixels.toFloat(), 2 * dp,
-            offsetY = spec.offsetY,
-        )
-        if (placed.isEmpty()) {
-            dismissGuidePopup()
-            return
-        }
-        val minX = placed.minOf { it.cx - it.w / 2 }
-        val minY = placed.minOf { it.cy - it.h / 2 }
-        val maxX = placed.maxOf { it.cx + it.w / 2 }
-        val maxY = placed.maxOf { it.cy + it.h / 2 }
-        val w = (maxX - minX).toInt().coerceAtLeast(1)
-        val h = (maxY - minY).toInt().coerceAtLeast(1)
-        // showAtLocation の座標は画面座標そのもの。親ウィンドウの位置を引くと
-        // その分だけ上へずれて画面の上の方に出る (2026-12-28 実機報告)
-        val (popX, popY) = FlickGuide.popupOrigin(minX, minY)
-        val signature = "$popX,$popY,$w,$h;" + FlickGuide.signature(placed)
-        if (guidePopup?.isShowing == true && signature == guideShownSignature) return
-        // 選択が変わっても寸法・位置が同じだと update と invalidate だけでは
-        // 描き直されず、最初に選んだ文字のまま追従しなかった (2026-12-27〜28
-        // 実機報告)。署名が変わったら中身のビューごと作り直して必ず描かせる
-        val overlay = GuideOverlayView(context)
-        overlay.setData(
-            theme, dp, spec.cellH,
-            placed.map {
-                FlickGuide.Placed(it.label, it.cx - minX, it.cy - minY, it.w, it.h, it.selected, it.kind)
-            },
-        )
-        try {
-            val popup = guidePopup
-            if (popup != null && popup.isShowing) {
-                popup.contentView = overlay
-                popup.update(popX, popY, w, h)
-            } else {
-                guidePopup = PopupWindow(overlay, w, h, false).apply {
-                    isTouchable = false
-                    isFocusable = false
-                    isOutsideTouchable = false
-                    isClippingEnabled = false   // 画面端・キーボードの外へはみ出してよい
-                    // IME から出すポップアップは attached dialog 型にしないと
-                    // IME ウィンドウの下に回って見えなくなる
-                    windowLayoutType = android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG
-                    setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                    elevation = 8 * dp
-                    showAtLocation(this@KeyboardView, Gravity.NO_GRAVITY, popX, popY)
-                }
-            }
-            guideShownSignature = signature
-        } catch (e: RuntimeException) {
-            // 窓が出せない環境ではビュー内描画へ落とす
-            dismissGuidePopup()
-            invalidate()
-        }
-    }
-
-    private fun dismissGuidePopup() {
-        guidePopup?.let { if (it.isShowing) it.dismiss() }
-        guidePopup = null
-        guideShownSignature = null
-    }
-
-    override fun onDetachedFromWindow() {
-        dismissGuidePopup()
-        super.onDetachedFromWindow()
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE) dismissGuidePopup()
     }
 
     // ---------------------------------------------------------------- 操作
@@ -550,7 +444,6 @@ class KeyboardView(
                 invalidate()
             }
         }
-        updateGuidePopup()
         return true
     }
 
@@ -882,31 +775,5 @@ private fun drawGuideCells(
             },
         )
         canvas.drawText(cell.label, cell.cx, cell.cy - (p.descent() + p.ascent()) / 2, p)
-    }
-}
-
-/** フリックガイドのポップアップの中身。配置済みセルをそのまま描く (触れない表示専用) */
-private class GuideOverlayView(context: Context) : View(context) {
-    private var theme: Map<String, Int> = emptyMap()
-    private var dp = resources.displayMetrics.density
-    private var cellH = 0f
-    private var placed: List<FlickGuide.Placed> = emptyList()
-    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
-    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
-    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val rect = RectF()
-
-    fun setData(theme: Map<String, Int>, dp: Float, cellH: Float, placed: List<FlickGuide.Placed>) {
-        this.theme = theme
-        this.dp = dp
-        this.cellH = cellH
-        this.placed = placed
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        if (theme.isEmpty() || placed.isEmpty()) return
-        drawGuideCells(canvas, placed, cellH, theme, dp, big, small, keyPaint, outline, rect)
     }
 }

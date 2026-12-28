@@ -533,7 +533,12 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         val firstDir = saved[1].dir ?: return false
         val q = quadrant(dx, dy)
         val corner = crossed?.let { placeAt(it.last().node, firstDir, dx, dy) }
-        if (crossed != null && corner != null) {
+        // 中央に留まってから出た場合は、角の「う」への通り抜け (ごう・ぐう) ではなく
+        // その向きの通常フリック先へ再照準する (下の場所印と同じ扱い。素早く
+        // 通り抜けたときだけ角の「う」に届く)
+        if (crossed != null && corner != null &&
+            !(root.children.containsKey(q) && time - tapSince >= CENTER_DWELL_MS)
+        ) {
             stack.clear()
             stack.addAll(crossed)
             record(time) // rolled back, this is the corner again
@@ -549,10 +554,14 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             // 経路で にゃ) はその動き自体が入力方法なので、中央を素早く通り抜けた
             // ときだけ拗音にし、中央に留まってから反対へ出たら通常フリック先へ
             // 再照準する (な→に→な→ね。2026-12-28 実機報告: 水平だけ追従しない)。
-            // 場所で選ぶ印 (う・数字) は従来どおり
+            // 場所で選ぶ印 (連母音「う」・数字) も同じ: 中央へ戻らずに斜めへ曲げれば
+            // 従来どおり届くが、中央へ戻ってから右へ出たら のう ではなく ね、
+            // 左へ出たら数字ではなく に へ再照準する (な→の→な→ね。
+            // 2026-12-28 実機報告: 下フリック後に中央へ戻して右で のう になる)
             val child = saved.last().node.children[cell]
             val reverse = angleDiff(q.angle, firstDir.angle) >= REVERSE_DEG
-            if (child?.style == GuideStyle.CELL && root.children.containsKey(q) &&
+            if ((child?.style == GuideStyle.CELL || child?.style == GuideStyle.PLACE_MARK) &&
+                root.children.containsKey(q) &&
                 (!reverse || time - tapSince >= CENTER_DWELL_MS)
             ) return false
             record(time) // rolled back, this is the tap again

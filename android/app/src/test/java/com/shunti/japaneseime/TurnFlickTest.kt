@@ -111,6 +111,16 @@ class TurnFlickTest {
         assertEquals("に", Stroke("なにぬねの").to(32f, 0f).to(0f, 0f).to(-32f, 0f).up())
         assertEquals("の", Stroke("なにぬねの").to(0f, -32f).to(0f, 0f).to(0f, 32f).up())
         assertEquals("ぬ", Stroke("なにぬねの").to(0f, 32f).to(0f, 0f).to(0f, -32f).up())
+        // 場所で選ぶ印 (連母音「う」・数字) も中央へ戻ったら通常フリック先へ再照準する
+        // (な→の→な→ね で のう にならない。2026-12-28 実機報告)
+        assertEquals("ね", Stroke("なにぬねの").to(0f, 56f).to(0f, 0f).to(60f, 0f).up())
+        assertEquals("ね", Stroke("なにぬねの", numbers = false).to(0f, 56f).to(0f, 0f).to(60f, 0f).up())
+        assertEquals("に", Stroke("なにぬねの").to(0f, 56f).to(0f, 0f).to(-60f, 0f).up())   // 数字5にならない
+        assertEquals("ね", Stroke("なにぬねの").to(0f, -56f).to(0f, 0f).to(60f, 0f).up())   // ぬうにならない
+        assertEquals("け", Stroke("かきくけこ").to(0f, 32f).to(22f, 54f).to(0f, 0f).to(60f, 0f).up())   // ごうにならない
+        // 中央へ戻らずに斜めへ曲げれば連母音・数字に届く (従来どおり)
+        assertEquals("のう", Stroke("なにぬねの").to(0f, 56f).to(78f, 0f).up())
+        assertEquals("5", Stroke("なにぬねの").to(0f, 56f).to(-78f, 0f).up())
         // 途中の選択も水平方向に追従する
         val s3 = Stroke("なにぬねの").to(-60f, 0f)
         assertEquals("に", s3.label())

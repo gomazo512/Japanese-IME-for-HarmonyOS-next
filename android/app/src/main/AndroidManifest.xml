@@ -4,6 +4,12 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 声の入力 (設定でオンにした時だけ使う。声は端末の外に出さない) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 撮影したスクリーンショットの候補 (設定でオンにした時だけ求める。既定オフ) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Android 14 以降の部分許可 (選んだ写真だけ)。READ_MEDIA_IMAGES と並べて宣言する -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- Android 12 以前は写真の読み取りがこの権限 (13 以降は READ_MEDIA_IMAGES) -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <application
         android:allowBackup="false"

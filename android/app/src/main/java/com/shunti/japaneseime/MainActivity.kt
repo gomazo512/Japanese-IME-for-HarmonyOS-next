@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var dictCount: TextView
     private lateinit var dictFileResult: TextView
     private lateinit var suppList: LinearLayout
+    private lateinit var screenshotSwitch: Switch
     private val dp get() = resources.displayMetrics.density
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,6 +89,22 @@ class MainActivity : Activity() {
         scroll.post {
             scroll.smoothScrollTo(0, dictSection.top)
             dictReading.requestFocus()
+        }
+    }
+
+    private fun hasScreenshotPermission(): Boolean =
+        ScreenshotCandidate.hasPermission(android.os.Build.VERSION.SDK_INT) {
+            checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_SCREENSHOT) return
+        // 全許可でも部分許可 (選んだ写真だけ) でもよい。どちらも無ければオフに戻す
+        if (!hasScreenshotPermission()) {
+            settings.screenshotCandidateEnabled = false
+            if (::screenshotSwitch.isInitialized) screenshotSwitch.isChecked = false
+            android.widget.Toast.makeText(this, "写真へのアクセスが許可されなかったため、オフに戻しました", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -401,6 +418,14 @@ class MainActivity : Activity() {
         })
         col.addView(switch("クリップボードの履歴", settings.clipHistoryEnabled) { settings.clipHistoryEnabled = it }, lp(top = 8))
         col.addView(text("コピーした文・画像・動画を履歴に残して、⚙ メニューから貼り付けられるようにします。オフの間は新しく記録せず、貼り付けのチップも出ません (今ある履歴は消えません)。", 12f, secondary = true))
+        screenshotSwitch = switch("撮影したスクリーンショットを候補に出す", settings.screenshotCandidateEnabled) {
+            settings.screenshotCandidateEnabled = it
+            // 権限を求めるのは、ここでオンにしたときだけ (既定オフ。オフの間は写真を見ない)
+            if (it && !hasScreenshotPermission())
+                requestPermissions(ScreenshotCandidate.permissionsToRequest(android.os.Build.VERSION.SDK_INT).toTypedArray(), REQ_SCREENSHOT)
+        }
+        col.addView(screenshotSwitch, lp(top = 8))
+        col.addView(text("オンにすると写真へのアクセスを求めます。撮影後5分以内のスクリーンショットだけを候補の帯に出し、そのまま貼り付けられます (貼り付け用の写しはクリップボード履歴に保存します)。「選んだ写真だけ」の許可では、選んだ中にスクリーンショットが含まれる場合だけ出ます。", 12f, secondary = true))
         col.addView(text("クリップボード履歴の保持期間", 14f, secondary = true), lp(top = 8))
         col.addView(radios(listOf("1時間", "1日", "7日", "30日"),
             ClipRetention.CHOICES_HOURS.indexOf(settings.clipRetentionHours).coerceAtLeast(0)) {
@@ -835,5 +860,6 @@ class MainActivity : Activity() {
         private const val REQ_MIC = 41
         private const val REQ_DICT_IMPORT = 42
         private const val REQ_DICT_EXPORT = 43
+        private const val REQ_SCREENSHOT = 44
     }
 }

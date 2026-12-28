@@ -574,6 +574,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if (root != null && !sizeAdjustShowing && sig() != viewSig) setInputView(onCreateInputView())
         styleNavBar()   // 開くたびに当て直す (窓を作り直すと戻ることがある)
         readClip()
+        checkRecentScreenshot()   // 設定オン＋写真の権限があるときだけ、直近の撮影を候補に出す
         openEngine()   // 設定で変換モデルを替えた (同じなら何もしない)
         engine?.setSuggest(settings.separateSuggest)
         engine?.allowSlurs = settings.allowSlurs
@@ -588,6 +589,12 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if ((!settings.learnUnknownWords || !settings.inferReadings) && (input.pendingInferred != null || input.pendingEditActive)) input.cancelPendingInferred()
         if (settings.voiceEnabled && hasMic()) voice?.prepare()   // 声の部品を前もって開く (初回は音素の辞書を作る)
         syncUserWords()
+    }
+
+    /** キーボードが出ている間に撮影して戻ってきた場合も拾う (同じ撮影は一度だけ) */
+    override fun onWindowShown() {
+        super.onWindowShown()
+        if (::settings.isInitialized) checkRecentScreenshot()
     }
 
     /** AI学習の保存先 (オフなら null) */
@@ -660,7 +667,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     // ---------------------------------------------------------------- クリップボード
     private var lastClip: String? = null
-    private var lastClipStamp = 0L
+    @Volatile private var lastClipStamp = 0L   // スクリーンショット確認 (裏のスレッド) でも読む
     private var lastMediaKey: String? = null   // 取り込み中・取り込み済みの画像等 (失敗したら外して次回開いたときに再試行)
 
     /**
@@ -720,6 +727,99 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         freshClip = clipStore.addText(t)
         render()
     }
+
+    private var screenshotCheckInFlight = false
+
+    private fun hasScreenshotPermission(): Boolean =
+        ScreenshotCandidate.hasPermission(android.os.Build.VERSION.SDK_INT) {
+            checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+
+    /**
+     * 撮影しただけのスクリーンショットを候補帯に出す (設定で明示オン＋写真の権限があるときだけ)。
+     * 直近5分以内の Screenshots フォルダ等の最新1枚を、貼り付け用の写しとして履歴へ取り込んで
+     * freshClip にする。同じ撮影は一度だけ。撮影より後のコピーがあればそちらを優先する。
+     * 部分許可 (選んだ写真だけ) では、選ばれた中に含まれる場合だけ見つかる。
+     */
+    private fun checkRecentScreenshot() {
+        if (screenshotCheckInFlight || !settings.screenshotCandidateEnabled || !hasScreenshotPermission()) return
+        screenshotCheckInFlight = true
+        clipWorker.execute {
+            val found = runCatching { queryRecentScreenshot() }.getOrNull()
+            if (found == null) {
+                main.post { screenshotCheckInFlight = false }
+                return@execute
+            }
+            val (uri, mime, takenMs, key) = found
+            val now = System.currentTimeMillis()
+            if (!ScreenshotCandidate.shouldShow(
+                    settings.screenshotCandidateEnabled, hasScreenshotPermission(), takenMs, now,
+                    key, settings.lastScreenshotCandidateKey, lastClipStamp,
+                )
+            ) {
+                // 撮影より後のコピーが勝った場合は、後から出し直さないよう印だけ付ける
+                if (key != settings.lastScreenshotCandidateKey && lastClipStamp > takenMs)
+                    settings.lastScreenshotCandidateKey = key
+                main.post { screenshotCheckInFlight = false }
+                return@execute
+            }
+            val c = runCatching { clipStore.addMedia(contentResolver, uri, mime) }.getOrNull()
+            main.post {
+                screenshotCheckInFlight = false
+                if (c == null) return@post   // 読めなかったら印を付けず、次に開いたときに再試行
+                settings.lastScreenshotCandidateKey = key
+                // 取り込み中に新しいコピーが来ていたら、候補はそちらを優先する (写しは履歴に残る)
+                if (settings.screenshotCandidateEnabled && lastClipStamp <= takenMs) {
+                    freshClip = c
+                    render()
+                }
+            }
+        }
+    }
+
+    /** 直近のスクリーンショット1枚 (URI・種類・撮影時刻ms・印)。無ければ null */
+    private fun queryRecentScreenshot(): ScreenshotFound? {
+        val now = System.currentTimeMillis()
+        val sinceSec = (now - ScreenshotCandidate.RECENT_MS) / 1000
+        val images = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val sdk29 = android.os.Build.VERSION.SDK_INT >= 29
+        val pathCol = if (sdk29) android.provider.MediaStore.Images.Media.RELATIVE_PATH
+            else @Suppress("DEPRECATION") android.provider.MediaStore.Images.Media.DATA
+        val projection = arrayOf(
+            android.provider.MediaStore.Images.Media._ID,
+            android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+            pathCol,
+            android.provider.MediaStore.Images.Media.DATE_ADDED,
+            android.provider.MediaStore.Images.Media.DATE_MODIFIED,
+            android.provider.MediaStore.Images.Media.MIME_TYPE,
+            android.provider.MediaStore.Images.Media.SIZE,
+        )
+        // 写真全体ではなく、直近のスクリーンショットらしいものだけを問い合わせる
+        val selection = "${android.provider.MediaStore.Images.Media.DATE_ADDED} >= ? AND (" +
+            "$pathCol LIKE ? OR ${android.provider.MediaStore.Images.Media.DISPLAY_NAME} LIKE ? OR " +
+            "${android.provider.MediaStore.Images.Media.DISPLAY_NAME} LIKE ?)"
+        val args = arrayOf(sinceSec.toString(), "%Screenshots%", "Screenshot%", "スクリーンショット%")
+        val sort = "${android.provider.MediaStore.Images.Media.DATE_ADDED} DESC, " +
+            "${android.provider.MediaStore.Images.Media.DATE_MODIFIED} DESC"
+        contentResolver.query(images, projection, selection, args, sort)?.use { cur ->
+            var scanned = 0
+            while (cur.moveToNext() && scanned++ < 20) {
+                val id = cur.getLong(0)
+                val name = cur.getString(1)
+                val path = cur.getString(2)
+                if (!ScreenshotCandidate.isScreenshotPath(path, name)) continue
+                val addedMs = cur.getLong(3) * 1000
+                val takenMs = if (addedMs > 0) addedMs else cur.getLong(4) * 1000
+                if (!ScreenshotCandidate.isRecent(takenMs, now)) continue
+                val mime = cur.getString(5)?.takeIf { it.startsWith("image/") } ?: "image/*"
+                val uri = android.content.ContentUris.withAppendedId(images, id)
+                return ScreenshotFound(uri, mime, takenMs, ScreenshotCandidate.key(id, takenMs, cur.getLong(6)))
+            }
+        }
+        return null
+    }
+
+    private data class ScreenshotFound(val uri: android.net.Uri, val mime: String, val takenMs: Long, val key: String)
 
     /** 履歴の見本 (小さい絵)。画像・動画だけ */
     override fun clipThumb(c: ClipStore.Clip): android.graphics.Bitmap? {

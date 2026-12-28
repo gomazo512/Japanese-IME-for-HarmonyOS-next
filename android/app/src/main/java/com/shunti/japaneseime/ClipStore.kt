@@ -266,6 +266,59 @@ object ClipIntake {
     }
 }
 
+/**
+ * 撮影したスクリーンショットの自動候補 (純粋関数)。
+ * 設定で明示オン (既定オフ) し、写真の権限があるときだけ、撮影後 RECENT_MS 以内の
+ * Screenshots フォルダ等の画像を候補帯に出す。同じ撮影は一度だけ。
+ */
+object ScreenshotCandidate {
+    const val RECENT_MS = 5L * 60 * 1000   // 撮影後5分以内を「直近」とする
+    private const val FUTURE_SKEW_MS = 60L * 1000   // 端末時計・索引時刻の小さなずれは許す
+
+    const val PERM_IMAGES = "android.permission.READ_MEDIA_IMAGES"
+    const val PERM_SELECTED = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+    const val PERM_EXTERNAL = "android.permission.READ_EXTERNAL_STORAGE"
+
+    /** 設定をオンにしたときに求める権限。Android 14 以降は部分許可も並べて求める */
+    fun permissionsToRequest(sdk: Int): List<String> = when {
+        sdk >= 34 -> listOf(PERM_IMAGES, PERM_SELECTED)
+        sdk >= 33 -> listOf(PERM_IMAGES)
+        else -> listOf(PERM_EXTERNAL)
+    }
+
+    /** 候補を出せる権限があるか。部分許可 (選んだ写真だけ) でも、選ばれた中にあれば出せる */
+    fun hasPermission(sdk: Int, granted: (String) -> Boolean): Boolean = when {
+        sdk >= 34 -> granted(PERM_IMAGES) || granted(PERM_SELECTED)
+        sdk >= 33 -> granted(PERM_IMAGES)
+        else -> granted(PERM_EXTERNAL)
+    }
+
+    /** Screenshots フォルダの中か、スクリーンショットらしい名前か (写真全体を候補にしない) */
+    fun isScreenshotPath(relativePath: String?, displayName: String?): Boolean {
+        val path = (relativePath ?: "").replace('\\', '/').lowercase().trim('/')
+        if (path == "screenshots" || path.endsWith("/screenshots") || "/screenshots/" in "/$path/") return true
+        val name = (displayName ?: "").lowercase()
+        return name.startsWith("screenshot") || name.startsWith("screen_shot") ||
+            name.startsWith("screen-shot") || name.startsWith("スクリーンショット")
+    }
+
+    fun isRecent(takenMs: Long, nowMs: Long): Boolean =
+        takenMs > 0 && takenMs <= nowMs + FUTURE_SKEW_MS && nowMs - takenMs <= RECENT_MS
+
+    /** 同じ撮影を見分ける印 (MediaStore の ID・撮影時刻・大きさ) */
+    fun key(id: Long, takenMs: Long, size: Long): String = "$id|$takenMs|$size"
+
+    /**
+     * 候補に出してよいか。設定オン・権限あり・直近・未表示で、
+     * 撮影より後にコピーされたもの (clipboardStampMs) があればそちらを優先して出さない。
+     */
+    fun shouldShow(
+        enabled: Boolean, permission: Boolean, takenMs: Long, nowMs: Long,
+        key: String, lastKey: String, clipboardStampMs: Long,
+    ): Boolean = enabled && permission && isRecent(takenMs, nowMs) &&
+        key.isNotEmpty() && key != lastKey && clipboardStampMs <= takenMs
+}
+
 /** クリップボード履歴の保持期間 (純粋関数)。固定したものは常に対象外 */
 object ClipRetention {
     val CHOICES_HOURS = listOf(1, 24, 168, 720)   // 1時間 / 1日 / 7日 / 30日

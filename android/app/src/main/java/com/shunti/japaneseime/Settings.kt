@@ -250,6 +250,16 @@ class Settings(context: Context) {
         get() = ClipRetention.snap(p.getInt("clipRetentionHours", ClipRetention.DEFAULT_HOURS))
         set(v) = p.edit().putInt("clipRetentionHours", ClipRetention.snap(v)).apply()
 
+    /** 撮影したスクリーンショットを候補帯に出す (既定オフ)。オンにしたときだけ写真の権限を求める */
+    var screenshotCandidateEnabled: Boolean
+        get() = p.getBoolean("screenshotCandidateEnabled", false)
+        set(v) = p.edit().putBoolean("screenshotCandidateEnabled", v).apply()
+
+    /** 候補に出した直近スクリーンショットの印。同じ撮影をキーボードを開くたびに出し直さない */
+    var lastScreenshotCandidateKey: String
+        get() = p.getString("lastScreenshotCandidateKey", "") ?: ""
+        set(v) = p.edit().putString("lastScreenshotCandidateKey", v).apply()
+
     /** ターンフリック (既定オフ): かなフリックで指を曲げて濁音・半濁音・小書き・拗音を打つ */
     var turnFlick: Boolean
         get() = p.getBoolean("turnFlick", false)

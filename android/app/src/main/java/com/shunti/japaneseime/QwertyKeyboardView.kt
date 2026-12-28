@@ -223,7 +223,6 @@ class QwertyKeyboardView(
         val rs = rows()
         val rowH = (height - 8 * dp) / rs.size
         val unit = width / if (split) SplitGeometry.qwertySplitTotal(gapPercent) else 10f
-        val fit = fitScale(unit - 5 * dp, rowH - 6 * dp, 31 * dp, 61 * dp)   // 基準は幅 360dp・高さ 100% のキー (KeyboardView の fitScale)
         val out = ArrayList<Pair<Key, RectF>>()
         for ((ri, row) in rs.withIndex()) {
             val total = row.filter { it.advance }.sumOf { it.w.toDouble() }.toFloat()
@@ -259,7 +258,8 @@ class QwertyKeyboardView(
                 val onAccent = k.action == "enter" || (k.action == "shift" && shift > 0)
                 text.color = theme.getValue(if (onAccent) "onAccent" else "textPrimary")
                 val label = if (k.action.startsWith("char:") && shift > 0) k.label.uppercase() else k.label
-                text.textSize = (if (label.length > 1) 13 else if (ri == 0) 16 else 19) * dp * fit
+                // 文字サイズはキー矩形に対する比率で決める (Gboard の文字比率、QwertyTextSize)
+                text.textSize = QwertyTextSize.forLabel(label, rect.width(), rect.height())
                 canvas.drawText(label, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
                 if (k.scrollColumn) canvas.restore()
                 if (k.advance) x += k.w * unit

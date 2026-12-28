@@ -366,6 +366,12 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         }
 
         // 3. Advance the pivot while the finger keeps going the way it has been going.
+        //    On a cell segment (ゅ ょ ゃ entered by turning) the pivot stops one turn
+        //    distance past where the segment began: overshooting farther must not move
+        //    the way back (rules 4 and 6 are judged from the pivot, so an uncapped
+        //    pivot made にゅ -> に -> にょ switch later the farther the finger had
+        //    gone; 2026-12-28 実機報告の案2試作). Corner segments (ぎ …) keep the
+        //    uncapped pivot, as their cells are places and their way back is rule 2b.
         val ox = if (first) downX else seg.originX
         val oy = if (first) downY else seg.originY
         val wx = x - seg.pivotX
@@ -375,8 +381,11 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         ) {
             val advanced = (x - seg.startX) * dir.dx + (y - seg.startY) * dir.dy
             val cooling = seg.cooling && advanced < t.turn * COOLDOWN_FACTOR
+            val excess = if (seg.node.style == GuideStyle.CELL) advanced - t.turn else 0f
+            val px = if (excess > 0f) x - dir.dx * excess else x
+            val py = if (excess > 0f) y - dir.dy * excess else y
             seg = Segment(
-                seg.node, dir, x, y, seg.startX, seg.startY, cooling, seg.originX, seg.originY,
+                seg.node, dir, px, py, seg.startX, seg.startY, cooling, seg.originX, seg.originY,
                 fixedHeading = seg.fixedHeading,
             )
             stack[stack.lastIndex] = seg

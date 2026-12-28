@@ -136,6 +136,41 @@ class TurnFlickTest {
         assertEquals("ぬ", s2.up())
     }
 
+    @Test fun cellPivotCapKeepsSwitchPoint() {
+        // 案2試作 (2026-12-28): にゅ へ行き過ぎても、に へ戻る位置が動かない。
+        // 上限なしでは振幅40で y=-24、54で y=-38、80で y=-64 まで戻らないと
+        // に へ戻らなかった (ピボットが行き過ぎた分だけ境界がずれていた)
+        for (amp in listOf(40f, 54f, 80f)) {
+            val s = Stroke("なにぬねの").to(-60f, 0f).to(-60f, -amp)
+            assertEquals("amp=$amp", "にゅ", s.label())
+            s.to(-60f, -20f)
+            assertEquals("amp=$amp", "にゅ", s.label())
+            s.to(-60f, -14f)
+            assertEquals("amp=$amp", "に", s.label())
+            s.to(-60f, 2f)
+            assertEquals("amp=$amp", "にょ", s.label())
+            // 下側も同じ: 行き過ぎても戻る位置は同じ
+            s.to(-60f, amp)
+            assertEquals("amp=$amp", "にょ", s.label())
+            s.to(-60f, 20f)
+            assertEquals("amp=$amp", "にょ", s.label())
+            s.to(-60f, 2f)
+            assertEquals("amp=$amp", "にょ", s.label())
+            s.to(-60f, -2f)
+            assertEquals("amp=$amp", "に", s.label())
+            s.to(-60f, -18f)
+            assertEquals("amp=$amp", "にゅ", s.label())
+        }
+        // にゅう (ゅ の先の う) は場所で入った ゅ から行き過ぎた後でも届く
+        assertEquals("にゅう", Stroke("なにぬねの").to(-32f, 0f).to(-16f, -40f).to(-56f, -56f).up())
+        assertEquals("にゅう", Stroke("なにぬねの").to(-32f, 0f).to(-16f, -80f).to(-56f, -96f).up())
+        // 濁音角 (ぎ) の区間は上限の対象外: ぎゅ・ぎょ は従来どおり届く
+        assertEquals("ぎゅ", Stroke("かきくけこ").to(-32f, 0f).to(-48f, 16f).to(-32f, -40f).up())
+        assertEquals("ぎょ", Stroke("かきくけこ").to(-32f, 0f).to(-48f, 16f).to(0f, 56f).up())
+        assertEquals("ぐう", Stroke("かきくけこ").to(0f, -32f).to(-22f, -32f).to(40f, 0f).up())
+        assertEquals("ごう", Stroke("かきくけこ").to(0f, 32f).to(22f, 54f).to(40f, 0f).up())
+    }
+
     @Test fun turnNumber() {
         // こ の左の場所 = 2 (かキー)。数字オフでは出ない
         val withNum = Stroke("かきくけこ").to(0f, 56f).to(-78f, 0f).up()

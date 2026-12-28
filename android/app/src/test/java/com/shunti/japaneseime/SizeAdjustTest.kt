@@ -3,24 +3,48 @@ package com.shunti.japaneseime
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** サイズ調整・画面別記憶 (設計 shunti-size-adjust-design-20261227 の4節) */
+/** サイズ調整・画面×向き別記憶 (設計 shunti-size-adjust-design-20261227 の4節) */
 class SizeAdjustTest {
     @Test fun screenClassBoundary600() {
-        assertEquals(SizeAdjust.ScreenClass.COVER, SizeAdjust.screenClass(400))
-        assertEquals(SizeAdjust.ScreenClass.COVER, SizeAdjust.screenClass(600))
-        assertEquals(SizeAdjust.ScreenClass.MAIN, SizeAdjust.screenClass(601))
-        assertEquals(SizeAdjust.ScreenClass.MAIN, SizeAdjust.screenClass(900))
+        // 短辺で分ける: カバー横向き (短辺400・幅840) はメインに混ざらない
+        assertEquals(SizeAdjust.ScreenClass.COVER, SizeAdjust.screenClass(400, 400))
+        assertEquals(SizeAdjust.ScreenClass.COVER, SizeAdjust.screenClass(400, 840))
+        assertEquals(SizeAdjust.ScreenClass.COVER, SizeAdjust.screenClass(600, 900))
+        assertEquals(SizeAdjust.ScreenClass.MAIN, SizeAdjust.screenClass(601, 601))
+        assertEquals(SizeAdjust.ScreenClass.MAIN, SizeAdjust.screenClass(700, 780))
+        // 短辺が未定義 (0) のときだけ画面幅で代用
+        assertEquals(SizeAdjust.ScreenClass.COVER, SizeAdjust.screenClass(0, 400))
+        assertEquals(SizeAdjust.ScreenClass.MAIN, SizeAdjust.screenClass(0, 800))
+    }
+
+    @Test fun profileByScreenAndOrientation() {
+        val coverP = SizeAdjust.Profile(SizeAdjust.ScreenClass.COVER, SizeAdjust.OrientationClass.PORTRAIT)
+        val coverL = SizeAdjust.Profile(SizeAdjust.ScreenClass.COVER, SizeAdjust.OrientationClass.LANDSCAPE)
+        val mainP = SizeAdjust.Profile(SizeAdjust.ScreenClass.MAIN, SizeAdjust.OrientationClass.PORTRAIT)
+        val mainL = SizeAdjust.Profile(SizeAdjust.ScreenClass.MAIN, SizeAdjust.OrientationClass.LANDSCAPE)
+        assertEquals(coverP, SizeAdjust.profile(400, 400, landscape = false))
+        assertEquals(coverL, SizeAdjust.profile(400, 840, landscape = true))
+        assertEquals(mainP, SizeAdjust.profile(700, 700, landscape = false))
+        assertEquals(mainL, SizeAdjust.profile(700, 780, landscape = true))
+        assertEquals("メイン画面・横向き", SizeAdjust.profileLabel(mainL))
+        assertEquals("カバー画面・縦向き", SizeAdjust.profileLabel(coverP))
     }
 
     @Test fun keyAndFallback() {
-        assertEquals("heightPercent_cover", SizeAdjust.key("heightPercent", SizeAdjust.ScreenClass.COVER))
-        assertEquals("heightPercent_main", SizeAdjust.key("heightPercent", SizeAdjust.ScreenClass.MAIN))
-        // 固有値なし → 共通値、固有値あり → 固有値、どちらもなし → 既定値
-        assertEquals(110, SizeAdjust.resolve(null, 110, 100))
-        assertEquals(90, SizeAdjust.resolve(90, 110, 100))
-        assertEquals(100, SizeAdjust.resolve(null, null, 100))
-        assertEquals(0.3f, SizeAdjust.resolve(null, 0.3f, 0.12f))
-        assertEquals(0.5f, SizeAdjust.resolve(0.5f, 0.3f, 0.12f))
+        val coverP = SizeAdjust.Profile(SizeAdjust.ScreenClass.COVER, SizeAdjust.OrientationClass.PORTRAIT)
+        val mainL = SizeAdjust.Profile(SizeAdjust.ScreenClass.MAIN, SizeAdjust.OrientationClass.LANDSCAPE)
+        assertEquals("heightPercent_cover_portrait", SizeAdjust.key("heightPercent", coverP))
+        assertEquals("heightPercent_main_landscape", SizeAdjust.key("heightPercent", mainL))
+        assertEquals("heightPercent_cover", SizeAdjust.legacyKey("heightPercent", SizeAdjust.ScreenClass.COVER))
+        assertEquals("heightPercent_main", SizeAdjust.legacyKey("heightPercent", SizeAdjust.ScreenClass.MAIN))
+        // 向き別値 → 従来の画面別値 → 共通値 → 既定値 (既存の画面別値は両向きの初期値になる)
+        assertEquals(90, SizeAdjust.resolve(90, 110, 120, 100))
+        assertEquals(110, SizeAdjust.resolve(null, 110, 120, 100))
+        assertEquals(120, SizeAdjust.resolve(null, null, 120, 100))
+        assertEquals(100, SizeAdjust.resolve(null, null, null, 100))
+        assertEquals(0.5f, SizeAdjust.resolve(0.5f, 0.3f, 0.2f, 0.12f))
+        assertEquals(0.3f, SizeAdjust.resolve(null, 0.3f, 0.2f, 0.12f))
+        assertEquals(0.12f, SizeAdjust.resolve(null, null, null, 0.12f))
     }
 
     @Test fun widthHandleKinds() {

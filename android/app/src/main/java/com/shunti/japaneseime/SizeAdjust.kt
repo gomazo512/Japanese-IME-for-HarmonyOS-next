@@ -1,26 +1,50 @@
 package com.shunti.japaneseime
 
 /**
- * サイズ調整・画面別記憶の純粋関数 (設計 shunti-size-adjust-design-20261227)。
- * 画面クラスは600dp固定: カバー=画面幅600dp以下、メイン=601dp以上。
+ * サイズ調整・画面×向き別記憶の純粋関数 (設計 shunti-size-adjust-design-20261227)。
+ * 画面クラスは短辺600dp固定: カバー=短辺600dp以下、メイン=601dp以上。
+ * 短辺で見るので、カバー画面を横向きにしてもメイン画面とは混ざらない。
  * 分割のしきい値設定とは別で、しきい値を変えても画面別記憶は入れ替わらない。
- * 高さ・幅・位置・分割ギャップ・フローティング位置は画面別に記憶し、
- * 画面固有値が無ければ従来の共通キーへフォールバックする。
+ * 高さ・幅・位置・分割ギャップ・フローティング位置は
+ * カバー/メイン × 縦向き/横向き の4通りで別々に記憶する。
+ * 向き別値が無ければ従来の画面別キー、それも無ければ共通キーへフォールバックする
+ * (既存の画面別値は、両向きの初期値としてそのまま引き継がれる)。
  */
 object SizeAdjust {
     enum class ScreenClass { COVER, MAIN }
+    enum class OrientationClass { PORTRAIT, LANDSCAPE }
 
-    fun screenClass(screenWidthDp: Int): ScreenClass =
-        if (screenWidthDp > SplitGeometry.SPLIT_MIN_WIDTH_DP) ScreenClass.MAIN else ScreenClass.COVER
+    /** サイズ記憶の単位: 画面 × 向き */
+    data class Profile(val screen: ScreenClass, val orientation: OrientationClass)
+
+    /** 短辺 (smallestScreenWidthDp) で判定する。未定義 (0以下) のときだけ画面幅で代用する */
+    fun screenClass(smallestScreenWidthDp: Int, screenWidthDp: Int = smallestScreenWidthDp): ScreenClass {
+        val w = if (smallestScreenWidthDp > 0) smallestScreenWidthDp else screenWidthDp
+        return if (w > SplitGeometry.SPLIT_MIN_WIDTH_DP) ScreenClass.MAIN else ScreenClass.COVER
+    }
+
+    fun profile(smallestScreenWidthDp: Int, screenWidthDp: Int, landscape: Boolean): Profile = Profile(
+        screenClass(smallestScreenWidthDp, screenWidthDp),
+        if (landscape) OrientationClass.LANDSCAPE else OrientationClass.PORTRAIT,
+    )
 
     fun screenLabel(sc: ScreenClass): String = if (sc == ScreenClass.MAIN) "メイン画面" else "カバー画面"
+    fun orientationLabel(o: OrientationClass): String = if (o == OrientationClass.LANDSCAPE) "横向き" else "縦向き"
+    fun profileLabel(p: Profile): String = "${screenLabel(p.screen)}・${orientationLabel(p.orientation)}"
 
-    /** 画面固有キー (例 heightPercent_cover)。共通キーは以後書かない */
-    fun key(base: String, sc: ScreenClass): String = base + if (sc == ScreenClass.MAIN) "_main" else "_cover"
+    /** 向き別キー (例 heightPercent_cover_portrait)。書き込みはこのキーだけ */
+    fun key(base: String, p: Profile): String =
+        base + (if (p.screen == ScreenClass.MAIN) "_main" else "_cover") +
+            (if (p.orientation == OrientationClass.LANDSCAPE) "_landscape" else "_portrait")
 
-    /** 固有値があればそれ、無ければ共通値、それも無ければ既定値 */
-    fun resolve(specific: Int?, common: Int?, default: Int): Int = specific ?: common ?: default
-    fun resolve(specific: Float?, common: Float?, default: Float): Float = specific ?: common ?: default
+    /** 従来の画面別キー (例 heightPercent_cover)。読み取りのフォールバック専用で、以後書かない */
+    fun legacyKey(base: String, sc: ScreenClass): String = base + if (sc == ScreenClass.MAIN) "_main" else "_cover"
+
+    /** 向き別値 → 従来の画面別値 → 共通値 → 既定値 の順に拾う */
+    fun resolve(specific: Int?, legacy: Int?, common: Int?, default: Int): Int =
+        specific ?: legacy ?: common ?: default
+    fun resolve(specific: Float?, legacy: Float?, common: Float?, default: Float): Float =
+        specific ?: legacy ?: common ?: default
 
     // ---------------------------------------------------------------- 調整バーのドラッグ
     enum class WidthHandle { CENTRAL, ONE_HAND, FLOATING, DISABLED_FULL }

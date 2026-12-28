@@ -38,24 +38,26 @@ class Settings(context: Context) {
         get() = p.getInt("theme", 0)
         set(v) = p.edit().putInt("theme", v).apply()
 
-    /** キーボードの高さ (100 = 標準)。カバー/メイン画面別に記憶し、固有値が無ければ共通値へフォールバック */
-    fun heightPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("heightPercent", sc, 100)
-    fun setHeightPercent(sc: SizeAdjust.ScreenClass, v: Int) = putIntFor("heightPercent", sc, v)
+    /** キーボードの高さ (100 = 標準)。画面×向き別に記憶し、向き別値が無ければ従来の画面別値→共通値へフォールバック */
+    fun heightPercentFor(profile: SizeAdjust.Profile): Int = intFor("heightPercent", profile, 100)
+    fun setHeightPercent(profile: SizeAdjust.Profile, v: Int) = putIntFor("heightPercent", profile, v)
 
-    private fun intFor(base: String, sc: SizeAdjust.ScreenClass, default: Int): Int = SizeAdjust.resolve(
-        if (p.contains(SizeAdjust.key(base, sc))) p.getInt(SizeAdjust.key(base, sc), default) else null,
+    private fun intFor(base: String, profile: SizeAdjust.Profile, default: Int): Int = SizeAdjust.resolve(
+        if (p.contains(SizeAdjust.key(base, profile))) p.getInt(SizeAdjust.key(base, profile), default) else null,
+        if (p.contains(SizeAdjust.legacyKey(base, profile.screen))) p.getInt(SizeAdjust.legacyKey(base, profile.screen), default) else null,
         if (p.contains(base)) p.getInt(base, default) else null,
         default,
     )
-    private fun putIntFor(base: String, sc: SizeAdjust.ScreenClass, v: Int) =
-        p.edit().putInt(SizeAdjust.key(base, sc), v).apply()
-    private fun floatFor(base: String, sc: SizeAdjust.ScreenClass, default: Float): Float = SizeAdjust.resolve(
-        if (p.contains(SizeAdjust.key(base, sc))) p.getFloat(SizeAdjust.key(base, sc), default) else null,
+    private fun putIntFor(base: String, profile: SizeAdjust.Profile, v: Int) =
+        p.edit().putInt(SizeAdjust.key(base, profile), v).apply()
+    private fun floatFor(base: String, profile: SizeAdjust.Profile, default: Float): Float = SizeAdjust.resolve(
+        if (p.contains(SizeAdjust.key(base, profile))) p.getFloat(SizeAdjust.key(base, profile), default) else null,
+        if (p.contains(SizeAdjust.legacyKey(base, profile.screen))) p.getFloat(SizeAdjust.legacyKey(base, profile.screen), default) else null,
         if (p.contains(base)) p.getFloat(base, default) else null,
         default,
     )
-    private fun putFloatFor(base: String, sc: SizeAdjust.ScreenClass, v: Float) =
-        p.edit().putFloat(SizeAdjust.key(base, sc), v).apply()
+    private fun putFloatFor(base: String, profile: SizeAdjust.Profile, v: Float) =
+        p.edit().putFloat(SizeAdjust.key(base, profile), v).apply()
 
     /** キーボードの下の余白 (dp)。画面下のボタンとキーが重なる端末で足す */
     var bottomExtraDp: Int
@@ -178,21 +180,21 @@ class Settings(context: Context) {
 
     // 通常幅・位置の設定は廃止 (非分割かつ片手オフは100%固定)。旧 widthPercent/offsetPercent の保存値は読まない
 
-    /** 分割の中央ギャップ (全幅に対する%、既定20、10〜35)。メイン画面でのみ実質有効。画面別記憶の形に揃える */
-    fun gapPercentFor(sc: SizeAdjust.ScreenClass): Int = intFor("gapPercent", sc, GAP_DEFAULT).coerceIn(GAP_MIN, GAP_MAX)
-    fun setGapPercent(sc: SizeAdjust.ScreenClass, v: Int) = putIntFor("gapPercent", sc, v.coerceIn(GAP_MIN, GAP_MAX))
+    /** 分割の中央ギャップ (全幅に対する%、既定20、10〜35)。メイン画面でのみ実質有効。画面×向き別記憶の形に揃える */
+    fun gapPercentFor(profile: SizeAdjust.Profile): Int = intFor("gapPercent", profile, GAP_DEFAULT).coerceIn(GAP_MIN, GAP_MAX)
+    fun setGapPercent(profile: SizeAdjust.Profile, v: Int) = putIntFor("gapPercent", profile, v.coerceIn(GAP_MIN, GAP_MAX))
 
-    /** 片手モードの幅 (35〜100%、既定80%)。画面別記憶 */
-    fun oneHandWidthPercentFor(sc: SizeAdjust.ScreenClass): Int =
-        intFor("oneHandWidthPercent", sc, ONE_HAND_PERCENT).coerceIn(ONE_HAND_WIDTH_MIN, 100)
-    fun setOneHandWidthPercent(sc: SizeAdjust.ScreenClass, v: Int) =
-        putIntFor("oneHandWidthPercent", sc, v.coerceIn(ONE_HAND_WIDTH_MIN, 100))
+    /** 片手モードの幅 (35〜100%、既定80%)。画面×向き別記憶 */
+    fun oneHandWidthPercentFor(profile: SizeAdjust.Profile): Int =
+        intFor("oneHandWidthPercent", profile, ONE_HAND_PERCENT).coerceIn(ONE_HAND_WIDTH_MIN, 100)
+    fun setOneHandWidthPercent(profile: SizeAdjust.Profile, v: Int) =
+        putIntFor("oneHandWidthPercent", profile, v.coerceIn(ONE_HAND_WIDTH_MIN, 100))
 
-    /** フローティングの幅 (60〜100%、既定72%)。画面別記憶 */
-    fun floatWidthPercentFor(sc: SizeAdjust.ScreenClass): Int =
-        intFor("floatWidthPercent", sc, FLOAT_PERCENT).coerceIn(WIDTH_MIN, 100)
-    fun setFloatWidthPercent(sc: SizeAdjust.ScreenClass, v: Int) =
-        putIntFor("floatWidthPercent", sc, v.coerceIn(WIDTH_MIN, 100))
+    /** フローティングの幅 (60〜100%、既定72%)。画面×向き別記憶 */
+    fun floatWidthPercentFor(profile: SizeAdjust.Profile): Int =
+        intFor("floatWidthPercent", profile, FLOAT_PERCENT).coerceIn(WIDTH_MIN, 100)
+    fun setFloatWidthPercent(profile: SizeAdjust.Profile, v: Int) =
+        putIntFor("floatWidthPercent", profile, v.coerceIn(WIDTH_MIN, 100))
 
     /** 片手モード: "off" / "left" / "right" */
     var oneHanded: String
@@ -205,7 +207,7 @@ class Settings(context: Context) {
         set(v) = p.edit().putBoolean("splitKeyboard", v).apply()
 
     /** 分割 (タブレットモード) が有効になる画面幅のしきい値 (dp、300〜1000、既定600)。これを超えたら分割。
-     *  画面別記憶のカバー/メイン境界 (600dp) は変わらない */
+     *  画面×向き別記憶のカバー/メイン境界 (短辺600dp) は変わらない */
     var splitMinWidthDp: Int
         get() = SplitGeometry.clampSplitMinWidth(p.getInt("splitMinWidthDp", SplitGeometry.SPLIT_MIN_WIDTH_DP))
         set(v) = p.edit().putInt("splitMinWidthDp", SplitGeometry.clampSplitMinWidth(v)).apply()
@@ -214,10 +216,10 @@ class Settings(context: Context) {
     var floating: Boolean
         get() = p.getBoolean("floating", false)
         set(v) = p.edit().putBoolean("floating", v).apply()
-    fun floatXFor(sc: SizeAdjust.ScreenClass): Float = floatFor("floatX", sc, 0.12f)
-    fun setFloatX(sc: SizeAdjust.ScreenClass, v: Float) = putFloatFor("floatX", sc, v)
-    fun floatYFor(sc: SizeAdjust.ScreenClass): Float = floatFor("floatY", sc, 0.45f)
-    fun setFloatY(sc: SizeAdjust.ScreenClass, v: Float) = putFloatFor("floatY", sc, v)
+    fun floatXFor(profile: SizeAdjust.Profile): Float = floatFor("floatX", profile, 0.12f)
+    fun setFloatX(profile: SizeAdjust.Profile, v: Float) = putFloatFor("floatX", profile, v)
+    fun floatYFor(profile: SizeAdjust.Profile): Float = floatFor("floatY", profile, 0.45f)
+    fun setFloatY(profile: SizeAdjust.Profile, v: Float) = putFloatFor("floatY", profile, v)
 
     /** フリック感度: 判定距離 (dp)。小さいほど敏感。既定20 = 現行値。GODAN (22dp固定) は対象外 */
     var flickThresholdDp: Int

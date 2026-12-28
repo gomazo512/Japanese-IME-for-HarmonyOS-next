@@ -3,6 +3,7 @@ package com.shunti.japaneseime
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -233,24 +234,30 @@ class MainActivity : Activity() {
         col.addView(text("端末の「タッチ時の振動」の設定に関係なく鳴ります。", 12f, secondary = true))
 
         section("見た目")
-        // 高さ・幅・位置・分割ギャップはカバー/メイン画面別に記憶する。ここでは開いている画面の値を編集する
-        val sc = SizeAdjust.screenClass(resources.configuration.screenWidthDp)
-        val scLabel = " (${SizeAdjust.screenLabel(sc)})"
-        col.addView(text("キーボードの高さ・幅・位置は、カバー画面とメイン画面で別々に覚えます。いまは${SizeAdjust.screenLabel(sc)}の値を編集しています。", 12f, secondary = true))
+        // 高さ・幅・位置・分割ギャップはカバー/メイン×縦向き/横向き別に記憶する。ここでは開いている画面と向きの値を編集する
+        val profile = SizeAdjust.profile(
+            resources.configuration.smallestScreenWidthDp, resources.configuration.screenWidthDp,
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+        )
+        val scLabel = " (${SizeAdjust.profileLabel(profile)})"
+        // 分割の中央の空きはメイン画面の値。カバー画面で開いたときはメイン画面・縦向きを編集する
+        val gapProfile = if (profile.screen == SizeAdjust.ScreenClass.MAIN) profile
+            else SizeAdjust.Profile(SizeAdjust.ScreenClass.MAIN, SizeAdjust.OrientationClass.PORTRAIT)
+        col.addView(text("キーボードの高さ・幅・位置は、カバー画面とメイン画面、それぞれ縦向きと横向きで別々に覚えます。いまは${SizeAdjust.profileLabel(profile)}の値を編集しています。", 12f, secondary = true))
         col.addView(text("テーマ", 14f, secondary = true))
         col.addView(radios(listOf("端末に合わせる", "ライト", "ダーク"), settings.theme) { settings.theme = it })
         val hLabel = text("", 14f, secondary = true)
         fun showH(v: Int) { hLabel.text = "キーボードの高さ$scLabel  $v%" }
-        showH(settings.heightPercentFor(sc))
+        showH(settings.heightPercentFor(profile))
         col.addView(hLabel, lp(top = 12))
         col.addView(SeekBar(this).apply {
             max = (Settings.HEIGHT_MAX - Settings.HEIGHT_MIN) / 5
-            progress = (settings.heightPercentFor(sc) - Settings.HEIGHT_MIN) / 5
+            progress = (settings.heightPercentFor(profile) - Settings.HEIGHT_MIN) / 5
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
                     val v = Settings.HEIGHT_MIN + p * 5
                     showH(v)
-                    if (fromUser) settings.setHeightPercent(sc, v)
+                    if (fromUser) settings.setHeightPercent(profile, v)
                 }
                 override fun onStartTrackingTouch(s: SeekBar) {}
                 override fun onStopTrackingTouch(s: SeekBar) {}
@@ -260,24 +267,24 @@ class MainActivity : Activity() {
             settings.bottomExtraDp = it
         }, lp(top = 8))
         col.addView(text("非分割で片手モードがオフのときは、幅は画面いっぱい (100%) 固定です。狭くしたいときは片手モードかフローティングを使ってください。", 12f, secondary = true), lp(top = 8))
-        col.addView(slider("分割の中央の空き (メイン画面)", "%", Settings.GAP_MIN, Settings.GAP_MAX, 1, settings.gapPercentFor(SizeAdjust.ScreenClass.MAIN)) {
-            settings.setGapPercent(SizeAdjust.ScreenClass.MAIN, it)
+        col.addView(slider("分割の中央の空き (${SizeAdjust.profileLabel(gapProfile)})", "%", Settings.GAP_MIN, Settings.GAP_MAX, 1, settings.gapPercentFor(gapProfile)) {
+            settings.setGapPercent(gapProfile, it)
         }, lp(top = 8))
         col.addView(text("片手モード", 14f, secondary = true), lp(top = 12))
         col.addView(radios(listOf("オフ", "左手", "右手"), listOf("off", "left", "right").indexOf(settings.oneHanded).coerceAtLeast(0)) {
             settings.oneHanded = listOf("off", "left", "right")[it]
             if (it != 0) settings.floating = false
         })
-        col.addView(slider("片手モードの幅$scLabel", "%", Settings.ONE_HAND_WIDTH_MIN, 100, 5, settings.oneHandWidthPercentFor(sc)) { settings.setOneHandWidthPercent(sc, it) }, lp(top = 8))
+        col.addView(slider("片手モードの幅$scLabel", "%", Settings.ONE_HAND_WIDTH_MIN, 100, 5, settings.oneHandWidthPercentFor(profile)) { settings.setOneHandWidthPercent(profile, it) }, lp(top = 8))
         col.addView(switch("フローティング (画面の上の好きな所に小さく出す)", settings.floating) { settings.floating = it }, lp(top = 8))
-        col.addView(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(sc)) { settings.setFloatWidthPercent(sc, it) }, lp(top = 8))
+        col.addView(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(profile)) { settings.setFloatWidthPercent(profile, it) }, lp(top = 8))
         col.addView(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
         col.addView(switch("分割キーボード (広い画面で左右に分ける)", settings.splitKeyboard) { settings.splitKeyboard = it }, lp(top = 8))
         col.addView(slider("分割が有効になる画面幅 (これを超えたら分割)", "dp",
             SplitGeometry.SPLIT_MIN_WIDTH_MIN, SplitGeometry.SPLIT_MIN_WIDTH_MAX, 10, settings.splitMinWidthDp) {
             settings.splitMinWidthDp = it
         }, lp(top = 8))
-        col.addView(text("既定は600dpです。画面幅がこの値を超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (600dp) は、この設定では変わりません。", 12f, secondary = true))
+        col.addView(text("既定は600dpです。画面幅がこの値を超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (短辺600dp) は、この設定では変わりません。", 12f, secondary = true))
         col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
         col.addView(switch("フリックガイドを出す", settings.flickGuide) { settings.flickGuide = it }, lp(top = 8))
         col.addView(text("フリックのキーを押している間、上下左右の字を十字ガイドで大きく出し、今選んでいる字を色で示します。ターンフリック中は現在の選択と、曲げる先の印に追従します。", 12f, secondary = true))

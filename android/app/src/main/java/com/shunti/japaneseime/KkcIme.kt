@@ -183,15 +183,18 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override fun onEvaluateFullscreenMode() = false
 
     // ---------------------------------------------------------------- 画面の組み立て
-    /** いまの画面クラス (カバー600dp以下/メイン601dp以上)。高さ・ギャップ・片手幅・フローティング幅と位置は画面別記憶 */
-    private fun screenClass() = SizeAdjust.screenClass(resources.configuration.screenWidthDp)
-    private fun heightPercent() = previewHeight ?: settings.heightPercentFor(screenClass())
-    private fun gapPercent() = previewGap ?: settings.gapPercentFor(screenClass())
-    private fun oneHandWidthPercent() = previewOneHandWidth ?: settings.oneHandWidthPercentFor(screenClass())
-    private fun floatWidthPercent() = previewFloatWidth ?: settings.floatWidthPercentFor(screenClass())
+    /** いまのサイズ記憶の単位 (カバー/メイン × 縦向き/横向き)。画面は短辺600dpで分け、横向きのカバーとメインを混ぜない */
+    private fun sizeProfile() = SizeAdjust.profile(
+        resources.configuration.smallestScreenWidthDp, resources.configuration.screenWidthDp,
+        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+    )
+    private fun heightPercent() = previewHeight ?: settings.heightPercentFor(sizeProfile())
+    private fun gapPercent() = previewGap ?: settings.gapPercentFor(sizeProfile())
+    private fun oneHandWidthPercent() = previewOneHandWidth ?: settings.oneHandWidthPercentFor(sizeProfile())
+    private fun floatWidthPercent() = previewFloatWidth ?: settings.floatWidthPercentFor(sizeProfile())
 
     private fun sig() = listOf(
-        settings.isDark(this), screenClass(), heightPercent(), settings.flickHints, settings.flickGuide, settings.flickGuideAbove, gapPercent(), settings.bottomExtraDp,
+        settings.isDark(this), sizeProfile(), heightPercent(), settings.flickHints, settings.flickGuide, settings.flickGuideAbove, gapPercent(), settings.bottomExtraDp,
         settings.oneHanded, settings.floating, settings.splitKeyboard, settings.splitMinWidthDp, resources.configuration.orientation, resources.configuration.screenWidthDp,
         oneHandWidthPercent(), floatWidthPercent(),
         settings.flickThresholdDp, settings.longPressMs, settings.candidateRows, settings.candidateTextSp, settings.candidateRowDp,
@@ -519,8 +522,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             return
         }
         val lp = b.layoutParams as FrameLayout.LayoutParams
-        lp.leftMargin = (settings.floatXFor(screenClass()) * r.width).toInt().coerceIn(0, maxOf(0, r.width - b.width))
-        lp.topMargin = (settings.floatYFor(screenClass()) * r.height).toInt().coerceIn(0, maxOf(0, r.height - b.height))
+        lp.leftMargin = (settings.floatXFor(sizeProfile()) * r.width).toInt().coerceIn(0, maxOf(0, r.width - b.width))
+        lp.topMargin = (settings.floatYFor(sizeProfile()) * r.height).toInt().coerceIn(0, maxOf(0, r.height - b.height))
         b.layoutParams = lp
     }
 
@@ -568,8 +571,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                     }
                     b.alpha = 1f
                     if (r.width > 0 && r.height > 0) {
-                        settings.setFloatX(screenClass(), lp.leftMargin.toFloat() / r.width)
-                        settings.setFloatY(screenClass(), lp.topMargin.toFloat() / r.height)
+                        settings.setFloatX(sizeProfile(), lp.leftMargin.toFloat() / r.width)
+                        settings.setFloatY(sizeProfile(), lp.topMargin.toFloat() / r.height)
                     }
                 }
             }
@@ -1007,7 +1010,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                     updateAdjustBar()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    previewHeight?.let { settings.setHeightPercent(screenClass(), it) }
+                    previewHeight?.let { settings.setHeightPercent(sizeProfile(), it) }
                     previewHeight = null
                     viewSig = sig()
                     updateAdjustBar()
@@ -1052,9 +1055,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                     updateAdjustBar()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    previewGap?.let { settings.setGapPercent(screenClass(), it) }
-                    previewOneHandWidth?.let { settings.setOneHandWidthPercent(screenClass(), it) }
-                    previewFloatWidth?.let { settings.setFloatWidthPercent(screenClass(), it) }
+                    previewGap?.let { settings.setGapPercent(sizeProfile(), it) }
+                    previewOneHandWidth?.let { settings.setOneHandWidthPercent(sizeProfile(), it) }
+                    previewFloatWidth?.let { settings.setFloatWidthPercent(sizeProfile(), it) }
                     previewGap = null; previewOneHandWidth = null; previewFloatWidth = null
                     viewSig = sig()
                     updateAdjustBar()

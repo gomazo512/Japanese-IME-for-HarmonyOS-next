@@ -26,6 +26,28 @@ class SplitGeometryTest {
         assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.MENU, true, 800, "left", false))
     }
 
+    @Test fun splitThresholdSetting() {
+        // しきい値を下げれば狭い画面でも分割、上げれば広い画面でも分割しない (ちょうどは分割なし)
+        assertFalse(SplitGeometry.splitEligible(true, 400, "off", false, splitMinWidthDp = 400))
+        assertTrue(SplitGeometry.splitEligible(true, 401, "off", false, splitMinWidthDp = 400))
+        assertFalse(SplitGeometry.splitEligible(true, 800, "off", false, splitMinWidthDp = 800))
+        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 500, "left", false, splitMinWidthDp = 400))
+        // 範囲外は300〜1000に丸める
+        assertEquals(300, SplitGeometry.clampSplitMinWidth(100))
+        assertEquals(1000, SplitGeometry.clampSplitMinWidth(2000))
+        assertTrue(SplitGeometry.splitEligible(true, 301, "off", false, splitMinWidthDp = 100))
+        assertFalse(SplitGeometry.splitEligible(true, 1000, "off", false, splitMinWidthDp = 2000))
+        // 実効幅と⚙タイルにもしきい値が効く
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true),
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 500, "off", false, splitMinWidthDp = 400))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", false, splitMinWidthDp = 900))
+        assertEquals(SplitGeometry.MenuSplitTile(true, "分割"),
+            SplitGeometry.menuSplitTile(true, 500, "off", false, splitMinWidthDp = 400))
+        assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (メインのみ)"),
+            SplitGeometry.menuSplitTile(true, 800, "off", false, splitMinWidthDp = 900))
+    }
+
     @Test fun menuSplitTileIsEffectiveDisplay() {
         fun tile(split: Boolean = true, width: Int = 800, one: String = "off", floating: Boolean = false) =
             SplitGeometry.menuSplitTile(split, width, one, floating)

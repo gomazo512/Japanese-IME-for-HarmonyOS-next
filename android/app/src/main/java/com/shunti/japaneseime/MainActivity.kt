@@ -273,7 +273,11 @@ class MainActivity : Activity() {
         col.addView(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(sc)) { settings.setFloatWidthPercent(sc, it) }, lp(top = 8))
         col.addView(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
         col.addView(switch("分割キーボード (広い画面で左右に分ける)", settings.splitKeyboard) { settings.splitKeyboard = it }, lp(top = 8))
-        col.addView(text("画面幅が600dpを超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。", 12f, secondary = true))
+        col.addView(slider("分割が有効になる画面幅 (これを超えたら分割)", "dp",
+            SplitGeometry.SPLIT_MIN_WIDTH_MIN, SplitGeometry.SPLIT_MIN_WIDTH_MAX, 10, settings.splitMinWidthDp) {
+            settings.splitMinWidthDp = it
+        }, lp(top = 8))
+        col.addView(text("既定は600dpです。画面幅がこの値を超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (600dp) は、この設定では変わりません。", 12f, secondary = true))
         col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
         col.addView(switch("フリックガイドを出す", settings.flickGuide) { settings.flickGuide = it }, lp(top = 8))
         col.addView(text("フリックのキーを押している間、上下左右の字を十字ガイドで大きく出し、今選んでいる字を色で示します。ターンフリック中は現在の選択と、曲げる先の印に追従します。", 12f, secondary = true))

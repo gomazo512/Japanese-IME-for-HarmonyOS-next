@@ -192,7 +192,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     private fun sig() = listOf(
         settings.isDark(this), screenClass(), heightPercent(), settings.flickHints, settings.flickGuide, settings.flickGuideAbove, gapPercent(), settings.bottomExtraDp,
-        settings.oneHanded, settings.floating, settings.splitKeyboard, resources.configuration.orientation, resources.configuration.screenWidthDp,
+        settings.oneHanded, settings.floating, settings.splitKeyboard, settings.splitMinWidthDp, resources.configuration.orientation, resources.configuration.screenWidthDp,
         oneHandWidthPercent(), floatWidthPercent(),
         settings.flickThresholdDp, settings.longPressMs, settings.candidateRows, settings.candidateTextSp, settings.candidateRowDp,
         settings.turnFlick, settings.trimFlick, settings.turnNumbers,
@@ -220,7 +220,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun effectiveWidth() = SplitGeometry.effectiveWidth(
         currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
         if (settings.floating) "off" else settings.oneHanded, settings.floating,
-        oneHandWidthPercent(), floatWidthPercent(),
+        oneHandWidthPercent(), floatWidthPercent(), settings.splitMinWidthDp,
     )
 
     /**
@@ -236,7 +236,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         input.updateLeftNumberEligible(
             SplitGeometry.splitEligible(
                 settings.splitKeyboard, resources.configuration.screenWidthDp,
-                if (settings.floating) "off" else settings.oneHanded, settings.floating,
+                if (settings.floating) "off" else settings.oneHanded, settings.floating, settings.splitMinWidthDp,
             ),
         )
         flick?.leftNumber = input.leftNumberVisible
@@ -909,7 +909,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override val oneHanded get() = if (settings.floating) "off" else settings.oneHanded
     override val floating get() = settings.floating
     override val splitTile get() = SplitGeometry.menuSplitTile(
-        settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating,
+        settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating, settings.splitMinWidthDp,
     )
     override val themeLabel get() = listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
     override val clipHistory: List<ClipStore.Clip> get() = clipStore.list()
@@ -944,7 +944,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun applySplitToggle(): Boolean {
         val t = SizeAdjust.splitToggle(
             settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating,
-            SplitGeometry.fullWidthMode(currentMode()),
+            SplitGeometry.fullWidthMode(currentMode()), settings.splitMinWidthDp,
         )
         settings.splitKeyboard = t.splitKeyboard
         if (t.clearOneHanded) settings.oneHanded = "off"
@@ -1073,7 +1073,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun widthHandleKind(): SizeAdjust.WidthHandle = SizeAdjust.widthHandle(
         currentMode(),
         SplitGeometry.splitEligibleForMode(currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
-            if (settings.floating) "off" else settings.oneHanded, settings.floating),
+            if (settings.floating) "off" else settings.oneHanded, settings.floating, settings.splitMinWidthDp),
         settings.oneHanded, settings.floating,
     )
 

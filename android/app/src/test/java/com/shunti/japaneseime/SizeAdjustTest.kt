@@ -70,6 +70,11 @@ class SizeAdjustTest {
         // 狭い画面では設定の反転のみで片手・フローティングは維持
         assertEquals(SizeAdjust.SplitToggle(false, false, false, false), SizeAdjust.splitToggle(true, 400, "right", false))
         assertEquals(SizeAdjust.SplitToggle(true, false, false, false), SizeAdjust.splitToggle(false, 400, "off", true))
+        // しきい値設定: 下げれば400dpでも「広い画面」として片手を解除し、上げれば800dpでも反転のみ
+        assertEquals(SizeAdjust.SplitToggle(true, true, false, true),
+            SizeAdjust.splitToggle(true, 400, "right", false, splitMinWidthDp = 300))
+        assertEquals(SizeAdjust.SplitToggle(false, false, false, false),
+            SizeAdjust.splitToggle(true, 800, "right", false, splitMinWidthDp = 900))
     }
 
     @Test fun dragValueClamps() {

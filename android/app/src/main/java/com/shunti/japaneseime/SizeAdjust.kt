@@ -2,7 +2,8 @@ package com.shunti.japaneseime
 
 /**
  * サイズ調整・画面別記憶の純粋関数 (設計 shunti-size-adjust-design-20261227)。
- * 画面クラスは分割境界と一致: カバー=画面幅600dp以下、メイン=601dp以上。
+ * 画面クラスは600dp固定: カバー=画面幅600dp以下、メイン=601dp以上。
+ * 分割のしきい値設定とは別で、しきい値を変えても画面別記憶は入れ替わらない。
  * 高さ・幅・位置・分割ギャップ・フローティング位置は画面別に記憶し、
  * 画面固有値が無ければ従来の共通キーへフォールバックする。
  */
@@ -50,8 +51,9 @@ object SizeAdjust {
      * 分割が効いているときに押せばOFF、狭い画面では設定の反転のみ (片手・フローティングは維持)。
      * 全幅モード (QWERTY・記号・絵文字) は片手中でも全幅・分割が効くため、片手は解除せず設定だけ反転する。
      */
-    fun splitToggle(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean, fullWidthMode: Boolean = false): SplitToggle {
-        val wide = screenWidthDp > SplitGeometry.SPLIT_MIN_WIDTH_DP
+    fun splitToggle(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean, fullWidthMode: Boolean = false,
+                    splitMinWidthDp: Int = SplitGeometry.SPLIT_MIN_WIDTH_DP): SplitToggle {
+        val wide = screenWidthDp > SplitGeometry.clampSplitMinWidth(splitMinWidthDp)
         val suppressed = wide && (floating || (oneHanded != "off" && !fullWidthMode))
         return when {
             suppressed -> SplitToggle(true, clearOneHanded = oneHanded != "off", clearFloating = floating, rebuild = true)

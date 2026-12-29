@@ -51,17 +51,20 @@ object SizeAdjust {
 
     /**
      * 幅ハンドルの意味。フローティング中はフローティング幅 (30〜100%)、片手中の通常モードは片手幅 (20〜100%)。
-     * 片手中でも全幅のモード (記号・絵文字、カバー画面のQWERTYと設定オフの?123記号配列) は片手幅にせず、
-     * メイン画面のQWERTYと設定オフの?123記号配列は片手幅。分割有効時のフリック/QWERTY/?123は中央幅 (ギャップ)、
+     * 片手除外がオンのQWERTY・?123と記号・絵文字は片手幅にせず、分割しているときだけ中央幅にする。
+     * タブレット除外がオンのQWERTY・?123は分割しないため中央幅にしない。
      * 非分割かつ片手オフは100%固定で無効、全幅固定のモードと分割画面の非分割モードは無効。
+     * [splitEligible] はモード込みの分割可否 (SplitGeometry.splitEligibleForMode) を渡す前提。
      */
     fun widthHandle(mode: SplitGeometry.Mode, splitEligible: Boolean, oneHanded: String, floating: Boolean,
-                    mainScreen: Boolean = false, qwertySymbol: Boolean = false): WidthHandle = when {
+                    oneHandExcludeQwertyNumSymbol: Boolean = false,
+                    tabletExcludeQwertyNumSymbol: Boolean = false): WidthHandle = when {
         floating -> WidthHandle.FLOATING
-        SplitGeometry.fullWidthMode(mode, mainScreen, qwertySymbol) ->
-            if (splitEligible && (mode == SplitGeometry.Mode.QWERTY || mode == SplitGeometry.Mode.NUMSYMBOL))
+        SplitGeometry.fullWidthMode(mode, oneHandExcludeQwertyNumSymbol) ->
+            if (splitEligible && SplitGeometry.qwertyNumSymbolMode(mode) && !tabletExcludeQwertyNumSymbol)
                 WidthHandle.CENTRAL else WidthHandle.DISABLED_FULL
         oneHanded != "off" -> WidthHandle.ONE_HAND
+        SplitGeometry.qwertyNumSymbolMode(mode) && tabletExcludeQwertyNumSymbol -> WidthHandle.DISABLED_FULL
         splitEligible && (mode == SplitGeometry.Mode.FLICK || mode == SplitGeometry.Mode.QWERTY || mode == SplitGeometry.Mode.NUMSYMBOL || mode == SplitGeometry.Mode.TEMPLATE) -> WidthHandle.CENTRAL
         splitEligible -> WidthHandle.DISABLED_FULL
         else -> WidthHandle.DISABLED_FULL
@@ -75,7 +78,7 @@ object SizeAdjust {
      * 単に設定を反転せず、片手・フローティングを解除して分割を実際に効かせる
      * (表示は「分割 ON」なのに効いていない状態で押したら、効くようにするのが意図に沿う)。
      * 分割が効いているときに押せばOFF、狭い画面では設定の反転のみ (片手・フローティングは維持)。
-     * 全幅モード (記号・絵文字、カバー画面のQWERTY等) は片手中でも全幅・分割が効くため、片手は解除せず設定だけ反転する。
+     * 全幅モード (記号・絵文字、片手除外がオンのQWERTY・?123) は片手中でも全幅のため、片手は解除せず設定だけ反転する。
      */
     fun splitToggle(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean, fullWidthMode: Boolean = false,
                     splitMinWidthDp: Int = SplitGeometry.SPLIT_MIN_WIDTH_DP): SplitToggle {

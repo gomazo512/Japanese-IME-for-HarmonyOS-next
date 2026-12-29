@@ -59,8 +59,8 @@ class SizeAdjustTest {
 
     @Test fun widthHandleKinds() {
         fun h(mode: SplitGeometry.Mode, split: Boolean = false, one: String = "off", floating: Boolean = false,
-              main: Boolean = false, qwertySymbol: Boolean = false) =
-            SizeAdjust.widthHandle(mode, split, one, floating, main, qwertySymbol)
+              oneHandExclude: Boolean = false, tabletExclude: Boolean = false) =
+            SizeAdjust.widthHandle(mode, split, one, floating, oneHandExclude, tabletExclude)
         // 分割有効時のフリック/QWERTYは中央幅
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.FLICK, split = true))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true))
@@ -84,14 +84,23 @@ class SizeAdjustTest {
         assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.NUMSYMBOL, split = true, one = "left"))
         assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.NUMSYMBOL, one = "right"))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.NUMSYMBOL))
-        assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true, one = "right"))
-        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY, one = "right"))
-        // メイン画面ではQWERTYも片手幅、カバー画面の設定オフ?123記号配列は全幅 (分割時は中央幅)、メイン画面では片手幅
-        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.QWERTY, one = "right", main = true))
-        assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true, main = true))
-        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.NUMSYMBOL, one = "right", qwertySymbol = true))
-        assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.NUMSYMBOL, split = true, one = "left", qwertySymbol = true))
-        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.NUMSYMBOL, one = "right", main = true, qwertySymbol = true))
+        // QWERTYも既定では片手幅。片手除外オンなら全幅 (分割時は中央幅)
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.QWERTY, split = true, one = "right"))
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.QWERTY, one = "right"))
+        assertEquals(SizeAdjust.WidthHandle.CENTRAL,
+            h(SplitGeometry.Mode.QWERTY, split = true, one = "right", oneHandExclude = true))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL,
+            h(SplitGeometry.Mode.QWERTY, one = "right", oneHandExclude = true))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL,
+            h(SplitGeometry.Mode.NUMSYMBOL, one = "right", oneHandExclude = true))
+        assertEquals(SizeAdjust.WidthHandle.CENTRAL,
+            h(SplitGeometry.Mode.NUMSYMBOL, split = true, one = "left", oneHandExclude = true))
+        // タブレット除外オンのQWERTY・?123は分割しないため中央幅にしない (片手除外の有無によらず)
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY, tabletExclude = true))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL,
+            h(SplitGeometry.Mode.NUMSYMBOL, split = true, oneHandExclude = true, tabletExclude = true))
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND,
+            h(SplitGeometry.Mode.QWERTY, one = "right", tabletExclude = true))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.SYMBOL, one = "left"))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.EMOJI, split = true, one = "left"))
         // フローティング中はフローティング幅 (モードによらず調整可)

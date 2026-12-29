@@ -202,7 +202,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     private fun sig() = listOf(
         settings.isDark(this), sizeProfile(), heightPercent(), settings.flickHints, settings.flickGuide, settings.flickGuideAbove, gapPercent(), settings.bottomExtraDp,
-        settings.oneHanded, settings.floating, settings.splitKeyboard, settings.splitMinWidthDp, resources.configuration.orientation, resources.configuration.screenWidthDp,
+        settings.oneHanded, settings.floating, settings.splitKeyboard, settings.splitMinWidthDp,
+        settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol,
+        resources.configuration.orientation, resources.configuration.screenWidthDp,
         oneHandWidthPercent(), floatWidthPercent(),
         settings.flickThresholdDp, settings.longPressMs, settings.candidateRows, settings.candidateTextSp, settings.candidateRowDp,
         settings.turnFlick, settings.trimFlick, settings.turnNumbers,
@@ -216,7 +218,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             InputHandler.SubMode.MENU -> SplitGeometry.Mode.MENU
             InputHandler.SubMode.TEMPLATE -> SplitGeometry.Mode.TEMPLATE
             InputHandler.SubMode.SYMBOL -> SplitGeometry.Mode.SYMBOL
-            // ?123の数字・記号配列は片手に寄る (和之さん指示 2026-12-29)。片手オフで分割条件を満たせば分割、フローティングは窓内
+            // ?123の数字・記号配列。片手・タブレットの除外設定で実効幅が変わる (和之さん指示 2026-12-29)
             InputHandler.SubMode.NUMSYMBOL -> SplitGeometry.Mode.NUMSYMBOL
             InputHandler.SubMode.EMOJI -> SplitGeometry.Mode.EMOJI
             InputHandler.SubMode.KANA -> when (layout) {
@@ -228,14 +230,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         }
     }
 
-    /** メイン画面か (画面クラスは短辺600dp超)。QWERTYと設定オフの?123記号配列の片手扱いが画面で変わる */
-    private fun mainScreen() = sizeProfile().screen == SizeAdjust.ScreenClass.MAIN
-
     private fun effectiveWidth() = SplitGeometry.effectiveWidth(
         currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
         if (settings.floating) "off" else settings.oneHanded, settings.floating,
         oneHandWidthPercent(), floatWidthPercent(), settings.splitMinWidthDp,
-        mainScreen(), input.numSymbolQwertyLayout,
+        settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol,
     )
 
     /**
@@ -978,7 +977,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override val floating get() = settings.floating
     override val splitTile get() = SplitGeometry.menuSplitTile(
         settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating, settings.splitMinWidthDp,
-        mainScreen(),
+        settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol,
     )
     override val themeLabel get() = listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
     override val clipHistory: List<ClipStore.Clip> get() = clipStore.list()
@@ -1014,7 +1013,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun applySplitToggle(): Boolean {
         val t = SizeAdjust.splitToggle(
             settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating,
-            SplitGeometry.fullWidthMode(currentMode(), mainScreen(), input.numSymbolQwertyLayout), settings.splitMinWidthDp,
+            SplitGeometry.fullWidthMode(currentMode(), settings.oneHandExcludeQwertyNumSymbol), settings.splitMinWidthDp,
         )
         settings.splitKeyboard = t.splitKeyboard
         if (t.clearOneHanded) settings.oneHanded = "off"
@@ -1144,8 +1143,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         currentMode(),
         SplitGeometry.splitEligibleForMode(currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
             if (settings.floating) "off" else settings.oneHanded, settings.floating, settings.splitMinWidthDp,
-            mainScreen(), input.numSymbolQwertyLayout),
-        settings.oneHanded, settings.floating, mainScreen(), input.numSymbolQwertyLayout,
+            settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol),
+        settings.oneHanded, settings.floating,
+        settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol,
     )
 
     /** 高さプレビュー: 全Viewの行高を書き換えて即時反映 (作り直しなし) */

@@ -11,9 +11,10 @@ class SplitGeometryTest {
     private fun eff(
         mode: SplitGeometry.Mode, screenWidthDp: Int = 800, splitKeyboard: Boolean = true,
         oneHanded: String = "off", floating: Boolean = false,
-        mainScreen: Boolean = false, qwertySymbol: Boolean = false,
+        oneHandExclude: Boolean = false, tabletExclude: Boolean = false,
     ) = SplitGeometry.effectiveWidth(mode, splitKeyboard, screenWidthDp, oneHanded, floating,
-        mainScreen = mainScreen, qwertySymbol = qwertySymbol)
+        oneHandExcludeQwertyNumSymbol = oneHandExclude,
+        tabletExcludeQwertyNumSymbol = tabletExclude)
 
     @Test fun splitBoundary600() {
         assertFalse(SplitGeometry.splitEligible(true, 600, "off", false))
@@ -21,17 +22,25 @@ class SplitGeometryTest {
         assertFalse(SplitGeometry.splitEligible(false, 800, "off", false))
         assertFalse(SplitGeometry.splitEligible(true, 800, "left", false))
         assertFalse(SplitGeometry.splitEligible(true, 800, "off", true))
-        // 全幅モードは片手中でも分割可、フローティング中は不可。フリック・メニューは片手中不可
-        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "left", false))
-        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "off", true))
+        // 既定 (除外2つともオフ) ではQWERTY・?123も片手に寄るため片手中は分割不可。
+        // 片手除外オンなら片手中でも分割可、タブレット除外オンなら片手オフでも分割不可 (和之さん指示 2026-12-29)
+        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "left", false))
+        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.NUMSYMBOL, true, 800, "left", false))
+        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "left", false,
+            oneHandExcludeQwertyNumSymbol = true))
+        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.NUMSYMBOL, true, 800, "left", false,
+            oneHandExcludeQwertyNumSymbol = true))
+        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "off", false,
+            tabletExcludeQwertyNumSymbol = true))
+        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.NUMSYMBOL, true, 800, "left", false,
+            oneHandExcludeQwertyNumSymbol = true, tabletExcludeQwertyNumSymbol = true))
+        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "off", true,
+            oneHandExcludeQwertyNumSymbol = true))
         assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.FLICK, true, 800, "left", false))
         assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.MENU, true, 800, "left", false))
-        // メイン画面ではQWERTYも片手に寄るので片手中は分割不可、カバー画面では分割可 (和之さん指示 2026-12-29)
-        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "left", false, mainScreen = true))
-        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "off", false, mainScreen = true))
-        // 設定オフの?123記号配列はカバー画面では片手中も分割可、メイン画面では片手に寄り分割不可
-        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.NUMSYMBOL, true, 800, "left", false, qwertySymbol = true))
-        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.NUMSYMBOL, true, 800, "left", false, mainScreen = true, qwertySymbol = true))
+        // タブレット除外はQWERTY・?123だけに効き、フリックの分割可否は変えない
+        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.FLICK, true, 800, "off", false,
+            tabletExcludeQwertyNumSymbol = true))
     }
 
     @Test fun splitThresholdSetting() {
@@ -39,7 +48,8 @@ class SplitGeometryTest {
         assertFalse(SplitGeometry.splitEligible(true, 400, "off", false, splitMinWidthDp = 400))
         assertTrue(SplitGeometry.splitEligible(true, 401, "off", false, splitMinWidthDp = 400))
         assertFalse(SplitGeometry.splitEligible(true, 800, "off", false, splitMinWidthDp = 800))
-        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 500, "left", false, splitMinWidthDp = 400))
+        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 500, "left", false, splitMinWidthDp = 400,
+            oneHandExcludeQwertyNumSymbol = true))
         // 範囲外は300〜1000に丸める
         assertEquals(300, SplitGeometry.clampSplitMinWidth(100))
         assertEquals(1000, SplitGeometry.clampSplitMinWidth(2000))
@@ -62,18 +72,21 @@ class SplitGeometryTest {
         // 実際に効いているときだけオン表示
         assertEquals(SplitGeometry.MenuSplitTile(true, "分割"), tile())
         assertEquals(SplitGeometry.MenuSplitTile(false, "分割"), tile(split = false))
-        // 片手中は設定保持のままオフ表示 (QWERTYは分割される旨を出す)。片手と両方オン表示にならない
-        assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (QWERTYのみ)"), tile(one = "left"))
-        assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (QWERTYのみ)"), tile(one = "right"))
+        // 片手中は設定保持のままオフ表示。片手と両方オン表示にならない
+        assertEquals(SplitGeometry.MenuSplitTile(false, "分割"), tile(one = "left"))
+        assertEquals(SplitGeometry.MenuSplitTile(false, "分割"), tile(one = "right"))
+        // 片手除外だけオンなら片手中もQWERTY・?123は分割される旨を出す。タブレット除外もオンなら出さない
+        assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (QWERTY・?123のみ)"),
+            SplitGeometry.menuSplitTile(true, 800, "left", false, oneHandExcludeQwertyNumSymbol = true))
+        assertEquals(SplitGeometry.MenuSplitTile(false, "分割"),
+            SplitGeometry.menuSplitTile(true, 800, "left", false,
+                oneHandExcludeQwertyNumSymbol = true, tabletExcludeQwertyNumSymbol = true))
         // フローティング中は保留、カバー画面はメインのみ (片手・フローティングでも同じ)
         assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (保留)"), tile(floating = true))
         assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (メインのみ)"), tile(width = 400))
         assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (メインのみ)"), tile(width = 400, one = "right"))
         assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (メインのみ)"), tile(width = 600, floating = true))
         assertEquals(SplitGeometry.MenuSplitTile(false, "分割"), tile(split = false, one = "left"))
-        // メイン画面で片手中はQWERTYも片手に寄るため「QWERTYのみ」とは出さない
-        assertEquals(SplitGeometry.MenuSplitTile(false, "分割"),
-            SplitGeometry.menuSplitTile(true, 800, "left", false, mainScreen = true))
     }
 
     @Test fun effectiveWidthMatrix() {
@@ -111,27 +124,30 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right"))
         assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right", screenWidthDp = 400))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.NUMSYMBOL, floating = true))
-        // QWERTYはカバー画面では片手中でも全幅。広い画面で分割ONなら分割、分割OFF・狭い画面は全幅のみ
-        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left"))
-        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY, oneHanded = "right"))
-        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", splitKeyboard = false))
-        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", screenWidthDp = 400))
-        // メイン画面ではQWERTYも片手モードになる (和之さん指示 2026-12-29)。片手オフなら従来どおり分割
-        assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", mainScreen = true))
-        assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "right", mainScreen = true))
-        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY, mainScreen = true))
-        assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.QWERTY, floating = true, mainScreen = true))
-        // 設定オフの?123記号配列: カバー画面は片手でも幅100% (QWERTYと同様、広ければ分割)、メイン画面は片手のまま
+        // QWERTYは既定 (除外オフ) では片手に寄る。片手除外オンなら全幅で、広い画面・分割ON・
+        // タブレット除外オフならその中で分割、タブレット除外オン／分割OFF／狭い画面では全幅のみ
+        assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left"))
+        assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "right"))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", oneHandExclude = true))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
-            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right", screenWidthDp = 400, qwertySymbol = true))
+            eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", oneHandExclude = true, tabletExclude = true))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
+            eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", splitKeyboard = false, oneHandExclude = true))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
+            eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", screenWidthDp = 400, oneHandExclude = true))
+        // タブレット除外オンは片手オフでも分割せず幅100%。フリックの分割は変わらない
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, tabletExclude = true))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.FLICK, tabletExclude = true))
+        assertEquals(SplitGeometry.EffectiveWidth(72, 50, false),
+            eff(SplitGeometry.Mode.QWERTY, floating = true, oneHandExclude = true, tabletExclude = true))
+        // ?123 (特殊配列・QWERTY枠記号配列とも同じモード) も同じ扱い
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
+            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right", screenWidthDp = 400, oneHandExclude = true))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true),
-            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "left", qwertySymbol = true))
-        assertEquals(SplitGeometry.EffectiveWidth(80, 0, false),
-            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "left", mainScreen = true, qwertySymbol = true))
-        assertEquals(SplitGeometry.EffectiveWidth(80, 100, false),
-            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right", mainScreen = true, qwertySymbol = true))
-        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true),
-            eff(SplitGeometry.Mode.NUMSYMBOL, mainScreen = true, qwertySymbol = true))
+            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "left", oneHandExclude = true))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
+            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "left", oneHandExclude = true, tabletExclude = true))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.NUMSYMBOL, tabletExclude = true))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.SYMBOL, oneHanded = "right"))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.EMOJI, oneHanded = "left"))
         // フローティングは窓の意味があるため全モードで維持 (QWERTY・記号・絵文字も窓内)

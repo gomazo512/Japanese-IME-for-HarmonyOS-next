@@ -211,6 +211,20 @@ class Settings(context: Context) {
         get() = p.getString("oneHanded", "off") ?: "off"
         set(v) = p.edit().putString("oneHanded", v).apply()
 
+    /** 片手モードでQWERTYキー及び?123キーは除外する (既定オフ。和之さん指示 2026-12-29)。
+     *  オフのときはQWERTY・?123配列も片手モードに寄せ、オンのときは幅100%にする
+     *  (タブレットモードの除外がオフで分割条件を満たせば、その全幅の中で分割する) */
+    var oneHandExcludeQwertyNumSymbol: Boolean
+        get() = p.getBoolean("oneHandExcludeQwertyNumSymbol", false)
+        set(v) = p.edit().putBoolean("oneHandExcludeQwertyNumSymbol", v).apply()
+
+    /** タブレットモードでQWERTYキー及び?123キーは除外する (既定オフ。和之さん指示 2026-12-29)。
+     *  タブレットモードは分割キーボードのこと。オフのときはQWERTY・?123配列も分割し、
+     *  オンのときは分割せず幅100%にする。片手モード中は片手側の設定が優先する */
+    var tabletExcludeQwertyNumSymbol: Boolean
+        get() = p.getBoolean("tabletExcludeQwertyNumSymbol", false)
+        set(v) = p.edit().putBoolean("tabletExcludeQwertyNumSymbol", v).apply()
+
     /** 分割キーボード (既定オン): 画面幅がしきい値超で左右に分けて中央にギャップを置く。片手・フローティング中は効かない */
     var splitKeyboard: Boolean
         get() = p.getBoolean("splitKeyboard", true)

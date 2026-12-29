@@ -192,7 +192,7 @@ class MainActivity : Activity() {
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
         col.addView(switch("?123キーを特殊配列にする", settings.numSymbolSpecial) { settings.numSymbolSpecial = it }, lp(top = 8))
-        col.addView(text("オンのときは、QWERTYの?123キーで数字・記号の特殊配列が出ます。オフのときは、QWERTYの枠のまま英文字部分が記号キーに替わった配列が出ます (qwer は入力できません)。オフの配列は、カバー画面では片手モードでも幅100%、メイン画面では片手モードの幅になります。あAキーで回る数字段と数値欄では、オフでも従来どおり数字が出ます。", 12f, secondary = true))
+        col.addView(text("オンのときは、QWERTYの?123キーで数字・記号の特殊配列が出ます。オフのときは、QWERTYの枠のまま英文字部分が記号キーに替わった配列が出ます (qwer は入力できません)。どちらの配列も、片手モードとタブレットモードでの幅は下の除外設定で決まります。あAキーで回る数字段と数値欄では、オフでも従来どおり数字が出ます。", 12f, secondary = true))
         // フリック感度: 右ほど敏感 (判定距離が短い)。保存値は判定距離dp
         val flickLabel = text("", 14f, secondary = true)
         fun showFlick(dp: Int) { flickLabel.text = "フリック感度  ${dp}dp${if (dp == SmallSettings.FLICK_DEFAULT) " (標準)" else ""}" }
@@ -292,6 +292,8 @@ class MainActivity : Activity() {
             if (it != 0) settings.floating = false
         })
         col.addView(slider("片手モードの幅$scLabel", "%", Settings.ONE_HAND_WIDTH_MIN, 100, 5, settings.oneHandWidthPercentFor(profile)) { settings.setOneHandWidthPercent(profile, it) }, lp(top = 8))
+        col.addView(switch("片手モードでQWERTYキー及び?123キーは除外する", settings.oneHandExcludeQwertyNumSymbol) { settings.oneHandExcludeQwertyNumSymbol = it }, lp(top = 8))
+        col.addView(text("既定はオフで、オフのときはQWERTYと?123の配列も片手モードに寄ります。オンにすると、片手モードの間も幅100%になります (タブレットモードの除外がオフで分割条件を満たせば、その中で分割します)。", 12f, secondary = true))
         col.addView(switch("フローティング (画面の上の好きな所に小さく出す)", settings.floating) { settings.floating = it }, lp(top = 8))
         col.addView(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(profile)) { settings.setFloatWidthPercent(profile, it) }, lp(top = 8))
         col.addView(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
@@ -300,7 +302,9 @@ class MainActivity : Activity() {
             SplitGeometry.SPLIT_MIN_WIDTH_MIN, SplitGeometry.SPLIT_MIN_WIDTH_MAX, 10, settings.splitMinWidthDp) {
             settings.splitMinWidthDp = it
         }, lp(top = 8))
-        col.addView(text("既定は600dpです。画面幅がこの値を超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きません。QWERTYはカバー画面では画面いっぱいに広がって分割されますが、メイン画面では片手モードの幅になります。記号・絵文字の一覧も片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、カバー画面で片手の間は「分割 (QWERTYのみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (短辺600dp) は、この設定では変わりません。", 12f, secondary = true))
+        col.addView(switch("タブレットモードでQWERTYキー及び?123キーは除外する", settings.tabletExcludeQwertyNumSymbol) { settings.tabletExcludeQwertyNumSymbol = it }, lp(top = 8))
+        col.addView(text("タブレットモードは分割キーボードのことです。既定はオフで、オフのときはQWERTYと?123の配列も左右に分かれます。オンにすると、分割せず幅100%になります。片手モードの間は片手側の除外設定が優先します。", 12f, secondary = true))
+        col.addView(text("分割が有効になる画面幅の既定は600dpです。画面幅がこの値を超えると、フリック等を左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間は、片手の除外がオンでタブレットの除外がオフのQWERTY・?123を除き、分割は効きません。記号・絵文字の一覧は片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の除外だけがオンの間は「分割 (QWERTY・?123のみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (短辺600dp) は、この設定では変わりません。", 12f, secondary = true))
         col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
         col.addView(switch("フリックガイドを出す", settings.flickGuide) { settings.flickGuide = it }, lp(top = 8))
         col.addView(text("フリックのキーを押している間、上下左右の字を十字ガイドで大きく出し、今選んでいる字を色で示します。ターンフリック中は現在の選択と、曲げる先の印に追従します。", 12f, secondary = true))

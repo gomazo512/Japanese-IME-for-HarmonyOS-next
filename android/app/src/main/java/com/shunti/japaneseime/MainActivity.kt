@@ -214,6 +214,8 @@ class MainActivity : Activity() {
             settings.longPressMs = it
         }, lp(top = 8))
         col.addView(text("記号・空白の長押し (片手切替)、確定キーの長押し (残りを全部確定)、⌫の長押し (スライドキー表示)、定型文のつまみの長押し (並び替え) の判定時間です。◀▶ の繰り返し開始は変わりません。", 12f, secondary = true))
+        col.addView(switch("バックスペースキーの拡張", settings.backspaceSlide) { settings.backspaceSlide = it }, lp(top = 8))
+        col.addView(text("オンにすると、⌫を長押ししている間スライドキーが出て、左へ滑らせると文／単語単位・左側全部、上 (最上段では下) へ滑らせるとカーソル右側を1文字ずつ・右側全部を消せます。オフの間は従来どおり、押し続けると繰り返し削除します。", 12f, secondary = true))
         col.addView(switch("英字の表記違い候補", settings.latinVariants) { settings.latinVariants = it }, lp(top = 8))
         col.addView(text("英字を打つと候補帯に大文字・小文字・全角の形が出て、タップで直前の単語を置き換えます。パスワード・メール・URL の欄では出しません。", 12f, secondary = true))
         col.addView(switch("ターンフリック", settings.turnFlick) { settings.turnFlick = it }, lp(top = 8))
@@ -318,11 +320,16 @@ class MainActivity : Activity() {
         templateSection = col.getChildAt(col.childCount - 1)
         col.addView(text(
             "あA1／あaキーの長押しで一覧を開き、名前を選ぶと本文を貼り付けます (未確定文字がある間は開きません。パスワード欄でも使えます)。" +
-                "枠は10件で、未設定の枠は空欄です。枠を押すと編集でき、編集画面で削除すると未設定に戻ります。右のつまみ (⋮⋮) を長押しして上下にスライドすると並び替えできます (貼り付け一覧の順も変わります)。",
+                "枠は10件で、未設定の枠は空欄です。枠を押すと編集でき、編集画面で削除すると未設定に戻ります。左のつまみ (⋮⋮) を長押しして上下にスライドすると並び替えできます (貼り付け一覧の順も変わります)。",
             13f, secondary = true,
         ))
         val templateCard = card("定型文一覧")
-        templateList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // ドラッグ中の行の影が一覧・カードの縁で切れないようにする (行本体は一覧内に収まる)
+        templateCard.clipToPadding = false
+        templateList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+        }
         templateCard.addView(templateList)
         refreshTemplates()
 
@@ -522,8 +529,7 @@ class MainActivity : Activity() {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
-            row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            // 並び替え用のつまみ (UIでよく見るドラッグハンドル)。長押しして上下にスライドする
+            // 並び替え用のつまみ (UIでよく見るドラッグハンドル)。左側に置き、長押しして上下にスライドする
             val handle = text("⋮⋮", 18f, secondary = true).apply {
                 gravity = Gravity.CENTER
                 isClickable = true
@@ -532,6 +538,7 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(px(44), px(44))
             }
             row.addView(handle)
+            row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(text("›", 18f, secondary = true))
             templateList.addView(row)
             templateRows.add(row)
@@ -562,8 +569,11 @@ class MainActivity : Activity() {
                     val r = Runnable {
                         armed = true
                         if (settings.haptic) haptics.tick(settings.hapticStrength)
+                        // 前面表示は elevation (Z順序) だけで行う。bringToFront は LinearLayout の
+                        // 子順を変えて行の配置自体が末尾へ移り、ドラッグ中に消えるため使わない。
+                        // 背景は通常透明なので、透けないようカード地より一段明るい不透明色にする
+                        row.background = rounded(if (isDark()) 0xFF31343A.toInt() else 0xFFFFFFFF.toInt(), 12)
                         row.elevation = px(6).toFloat()
-                        row.bringToFront()
                         // スライド中は親のスクロールに取られないようにする
                         var parent = row.parent
                         while (parent != null) {
@@ -581,14 +591,15 @@ class MainActivity : Activity() {
                         if (kotlin.math.abs(dy) > px(10)) cancelLong()   // スクロールに譲る
                         return@setOnTouchListener true
                     }
-                    val rowH = row.height.coerceAtLeast(1)
-                    target = (index + (dy / rowH).roundToInt()).coerceIn(0, templateRows.size - 1)
-                    row.translationY = dy.coerceIn(-index * rowH.toFloat(), (templateRows.size - 1 - index) * rowH.toFloat())
+                    // 行間ピッチは行の高さ + 区切り線 (1dp)
+                    val pitch = row.height.coerceAtLeast(1) + px(1)
+                    target = (index + (dy / pitch).roundToInt()).coerceIn(0, templateRows.size - 1)
+                    row.translationY = dy.coerceIn(-index * pitch.toFloat(), (templateRows.size - 1 - index) * pitch.toFloat())
                     for ((j, other) in templateRows.withIndex()) {
                         if (j == index) continue
                         other.translationY = when {
-                            target > index && j in (index + 1)..target -> -rowH.toFloat()
-                            target < index && j in target until index -> rowH.toFloat()
+                            target > index && j in (index + 1)..target -> -pitch.toFloat()
+                            target < index && j in target until index -> pitch.toFloat()
                             else -> 0f
                         }
                     }

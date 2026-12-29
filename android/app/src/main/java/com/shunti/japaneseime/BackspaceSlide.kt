@@ -135,6 +135,8 @@ object BackspaceSlide {
 class BackspaceSlideController(
     private val h: InputHandler,
     private val haptic: () -> Unit,
+    // 拡張オフ時の従来動作で押し続けたら繰り返すか (記号パレットは従来どおり繰り返さない)
+    private val repeatWhenOff: Boolean = true,
     private val invalidate: () -> Unit,
 ) {
     var isDown = false
@@ -154,9 +156,11 @@ class BackspaceSlideController(
     private var lastX = 0f
     private var lastY = 0f
     private var moved = false   // 長押し前に大きくずれた (離しても削除しない)
+    private var slideEnabled = false   // 押した時点の設定 (拡張オンか)。押している間は切り替えない
     private val timers = Handler(Looper.getMainLooper())
     private var longPress: Runnable? = null
     private var forwardRepeat: Runnable? = null
+    private var offRepeat: Runnable? = null
 
     /** ⌫ を押した。center/key は ⌫ キーの中心と寸法、viewHeight はこの View の高さ (この View の座標) */
     fun down(x: Float, y: Float, cx: Float, cy: Float, w: Float, hgt: Float, viewHeight: Float = 0f) {
@@ -174,6 +178,23 @@ class BackspaceSlideController(
         upBelow = BackspaceSlide.upCellsBelow(cy, hgt, viewHeight)
         lastX = x
         lastY = y
+        slideEnabled = h.settings.backspaceSlide
+        if (!slideEnabled) {
+            // 拡張オフ: 従来どおり押した瞬間に1文字消し、押し続けたら繰り返す
+            h.handleBackspace()
+            if (repeatWhenOff) {
+                val rep = object : Runnable {
+                    override fun run() {
+                        if (!isDown) return
+                        h.handleBackspace()
+                        timers.postDelayed(this, 100)
+                    }
+                }
+                offRepeat = rep
+                timers.postDelayed(rep, 500)
+            }
+            return
+        }
         val r = Runnable {
             if (!isDown) return@Runnable
             armed = true
@@ -190,6 +211,7 @@ class BackspaceSlideController(
         if (!isDown) return
         lastX = x
         lastY = y
+        if (!slideEnabled) return
         if (!armed) {
             if (abs(x - downX) > keyW * 0.5f || abs(y - downY) > keyH * 0.5f) {
                 moved = true   // 離しても通常の⌫にはしない
@@ -223,13 +245,15 @@ class BackspaceSlideController(
         invalidate()
     }
 
-    /** 指を離した。長押し成立前なら通常の ⌫ 1回、成立後はスライドキーを閉じるだけ */
+    /** 指を離した。拡張オンで長押し成立前なら通常の ⌫ 1回、成立後はスライドキーを閉じるだけ。
+     *  拡張オフでは押した瞬間に消えているので、離しても何もしない */
     fun up() {
         if (!isDown) return
         val wasArmed = armed
         val wasMoved = moved
+        val wasEnabled = slideEnabled
         reset()
-        if (!wasArmed && !wasMoved) h.handleBackspace()
+        if (wasEnabled && !wasArmed && !wasMoved) h.handleBackspace()
         invalidate()
     }
 
@@ -250,6 +274,8 @@ class BackspaceSlideController(
     private fun cancelTimers() {
         longPress?.let { timers.removeCallbacks(it) }
         longPress = null
+        offRepeat?.let { timers.removeCallbacks(it) }
+        offRepeat = null
         stopForwardRepeat()
     }
 

@@ -40,8 +40,8 @@ class PaletteView(
     private var emojiTab = 0
     private var scroll = 0f
 
-    // ⌫長押しスライド (左=文/単語・左全削除、上=右1字ずつ・右全削除)
-    private val backspaceSlide = BackspaceSlideController(h, haptic) { invalidate() }
+    // ⌫長押しスライド (左=文/単語・左全削除、上=右1字ずつ・右全削除)。拡張オフ時は従来どおり繰り返さない
+    private val backspaceSlide = BackspaceSlideController(h, haptic, repeatWhenOff = false) { invalidate() }
     private var downX = 0f
     private var downY = 0f
     private var downScroll = 0f

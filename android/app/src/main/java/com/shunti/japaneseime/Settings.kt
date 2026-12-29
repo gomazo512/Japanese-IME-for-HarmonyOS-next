@@ -233,6 +233,12 @@ class Settings(context: Context) {
         get() = SmallSettings.clampLong(p.getInt("longPressMs", SmallSettings.LONG_DEFAULT))
         set(v) = p.edit().putInt("longPressMs", SmallSettings.clampLong(v)).apply()
 
+    /** バックスペースキーの拡張 (既定オフ): オンで⌫長押しスライドキー (文／単語・全削除・右側削除)。
+     *  オフの間は従来どおり、押した瞬間に1文字消して押し続けると繰り返し削除する */
+    var backspaceSlide: Boolean
+        get() = p.getBoolean("backspaceSlide", false)
+        set(v) = p.edit().putBoolean("backspaceSlide", v).apply()
+
     /** 候補バーの行数 (1〜3、既定1)・文字サイズ (12〜24sp、既定18)・行の高さ (32〜56dp、既定44) */
     var candidateRows: Int
         get() = SmallSettings.clampCandRows(p.getInt("candidateRows", 1))

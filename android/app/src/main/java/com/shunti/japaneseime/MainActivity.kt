@@ -191,6 +191,8 @@ class MainActivity : Activity() {
         }, lp(top = 4))
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
+        col.addView(switch("?123キーを特殊配列にする", settings.numSymbolSpecial) { settings.numSymbolSpecial = it }, lp(top = 8))
+        col.addView(text("オンのときは、QWERTYの?123キーで数字・記号の特殊配列が出ます。オフのときは、QWERTYの枠のまま英文字部分が記号キーに替わった配列が出ます (qwer は入力できません)。あAキーで回る数字段と数値欄では、オフでも従来どおり数字が出ます。", 12f, secondary = true))
         // フリック感度: 右ほど敏感 (判定距離が短い)。保存値は判定距離dp
         val flickLabel = text("", 14f, secondary = true)
         fun showFlick(dp: Int) { flickLabel.text = "フリック感度  ${dp}dp${if (dp == SmallSettings.FLICK_DEFAULT) " (標準)" else ""}" }

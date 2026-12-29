@@ -236,6 +236,69 @@ object SplitGeometry {
         )
     }
 
+    /**
+     * 設定「?123キーを特殊配列にする」オフのときの?123配列 (和之さん提示画像 2026-12-29)。
+     * QWERTYの枠 (5段・分割時は中央ギャップ) のまま、数字段と英文字部分 (Q〜M) を画像の記号キーに替える:
+     *   ! " # $ % & ' ( ) =
+     *   q w e r ~ | ` ^ \ -   (qwer は割り当てなしで入力できない)
+     *   ¥ + * { } ; : [ ] @
+     *   ⇧ < > ? _ , . / ⌫    (⇧も割り当てなしで入力できない)
+     * 下段はQWERTYと同じで、?123の位置は戻るための「ABC」。分割時はQWERTY分割と同じ格子
+     * (左右5列+ギャップ、最下段基準。下から2段目は v の位置の _ が左右重複)。
+     * 無効キーの action は "disabled:..." (描画は薄く、押しても何もしない)。
+     */
+    fun qwertySymbolRows(
+        split: Boolean, kana: Boolean, modeLabel: String, spaceLabel: String, enterLabel: String,
+        gapPercent: Int = GAP_DEFAULT_PERCENT,
+    ): List<List<KeySpec>> {
+        fun syms(s: String) = s.map { KeySpec(it.toString(), "sym:$it", 1f) }
+        fun disabled(s: String) = s.map { KeySpec(it.toString(), "disabled:$it", 1f) }
+        val row1 = syms("!\"#\$%&'()=")
+        val row2 = disabled("qwer") + syms("~|`^\\-")
+        val row3 = syms("¥+*{};:[]@")
+        val punct1 = if (kana) "、" else ","
+        val punct2 = if (kana) "。" else "."
+        if (split) {
+            val total = qwertySplitTotal(gapPercent)
+            fun gap() = KeySpec("", "gap", total - 10f)
+            fun halves(row: List<KeySpec>) = row.take(5) + gap() + row.drop(5)
+            return listOf(
+                halves(row1),
+                halves(row2),
+                halves(row3),
+                listOf(KeySpec("⇧", "disabled:shift", 1.5f)) +
+                    "<>?_".map { KeySpec(it.toString(), "sym:$it", 0.875f) } + gap() +
+                    "_,./".map { KeySpec(it.toString(), "sym:$it", 0.875f) } + KeySpec("⌫", "del", 1.5f),
+                listOf(
+                    KeySpec(modeLabel, "mode", 1.5f),
+                    KeySpec("ABC", "back", 1.05f),
+                    KeySpec(punct1, "punct:$punct1", 1.05f),
+                    KeySpec(spaceLabel, "space", total - 8.05f),
+                    KeySpec("◀", "left", 0.95f),
+                    KeySpec("▶", "right", 0.95f),
+                    KeySpec(punct2, "punct:$punct2", 1.05f),
+                    KeySpec(enterLabel, "enter", 1.5f),
+                ),
+            )
+        }
+        return listOf(
+            row1,
+            row2,
+            row3,
+            listOf(KeySpec("⇧", "disabled:shift", 1.5f)) + syms("<>?_,./") + KeySpec("⌫", "del", 1.5f),
+            listOf(
+                KeySpec(modeLabel, "mode", 1.3f),
+                KeySpec("ABC", "back", 1.1f),
+                KeySpec(punct1, "punct:$punct1", 0.9f),
+                KeySpec(spaceLabel, "space", 2.6f),
+                KeySpec("◀", "left", 0.9f),
+                KeySpec("▶", "right", 0.9f),
+                KeySpec(punct2, "punct:$punct2", 0.9f),
+                KeySpec(enterLabel, "enter", 1.4f),
+            ),
+        )
+    }
+
     // ---------------------------------------------------------------- ?123 (QWERTYの記号キー)
     /** 非分割?123の左縦列 (Gboard式)。上3行分に4キー見え、縦スクロールで ( ) が現れる */
     const val NUMSYMBOL_LEFT_KEYS = "+-*/()"

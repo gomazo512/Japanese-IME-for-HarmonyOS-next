@@ -337,6 +337,42 @@ class SplitGeometryTest {
         for (d in "1234567890") assertTrue("digit:$d", "digit:$d" in actions)
     }
 
+    @Test fun qwertySymbolRowsOffLayout() {
+        // 設定「?123キーを特殊配列にする」オフ: QWERTY枠のまま画像の記号キー、qwerと⇧は無効
+        val rows = SplitGeometry.qwertySymbolRows(false, kana = false, "A1あ", "space", "改行")
+        assertEquals(5, rows.size)
+        for (row in rows) assertEquals(10.0, row.sumOf { it.weight.toDouble() }, 1e-6)
+        val labels = rows.map { row -> row.map { it.label } }
+        assertEquals(listOf("!", "\"", "#", "$", "%", "&", "'", "(", ")", "="), labels[0])
+        assertEquals(listOf("q", "w", "e", "r", "~", "|", "`", "^", "\\", "-"), labels[1])
+        assertEquals(listOf("¥", "+", "*", "{", "}", ";", ":", "[", "]", "@"), labels[2])
+        assertEquals(listOf("⇧", "<", ">", "?", "_", ",", ".", "/", "⌫"), labels[3])
+        assertEquals(listOf("A1あ", "ABC", ",", "space", "◀", "▶", ".", "改行"), labels[4])
+        val actions = rows.flatten().map { it.action }
+        for (c in "qwer") assertTrue("disabled:$c", "disabled:$c" in actions)
+        assertTrue("disabled:shift" in actions)
+        assertTrue(actions.none { it.startsWith("char:") || it.startsWith("digit:") })
+        for (s in listOf("!", "~", "¥", "@", "_", "/")) assertTrue("sym:$s", "sym:$s" in actions)
+        assertTrue("back" in actions && "mode" in actions && "del" in actions && "enter" in actions)
+        // かな側は下段の句読点と空白表示がかな用になる
+        val kanaLabels = SplitGeometry.qwertySymbolRows(false, kana = true, "あA1", "空白", "確定")
+            .last().map { it.label }
+        assertEquals(listOf("あA1", "ABC", "、", "空白", "◀", "▶", "。", "確定"), kanaLabels)
+        // 分割: 全行weight合計が総weightと一致し、中央ギャップが入る (_ は v の位置で左右重複)
+        for (gap in listOf(10, 20, 50)) {
+            val splitRows = SplitGeometry.qwertySymbolRows(true, kana = false, "A1あ", "space", "改行", gap)
+            val total = SplitGeometry.qwertySplitTotal(gap)
+            assertEquals(5, splitRows.size)
+            for (row in splitRows) assertEquals(total.toDouble(), row.sumOf { it.weight.toDouble() }, 1e-5)
+            assertEquals(listOf(1, 1, 1, 1, 0), splitRows.map { row -> row.count { it.action == "gap" } })
+            assertEquals(2, splitRows.flatten().count { it.action == "sym:_" })
+            val splitLabels = splitRows.map { row -> row.filter { it.action != "gap" }.map { it.label } }
+            assertEquals(labels[0], splitLabels[0])
+            assertEquals(labels[1], splitLabels[1])
+            assertEquals(labels[2], splitLabels[2])
+        }
+    }
+
     @Test fun availableWidthUsesWindowWidthMinusSideInsets() {
         // カバー横向き実測: 表示2048px、右81pxがナビバー/カットアウトの黒帯で可視約1967px
         assertEquals(1967, SplitGeometry.availableWidth(2048, 0, 81, 2048))

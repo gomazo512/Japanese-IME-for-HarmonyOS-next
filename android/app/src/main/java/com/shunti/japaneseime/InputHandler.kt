@@ -59,6 +59,14 @@ class InputHandler(
     // 戻るとき、循環の続きとしてかなへ抜けるために覚える (?123キーや数値欄から入ったときは
     // 従来どおり入る前の英字/かなへ戻る)。セッション内のみで永続化しない
     private var cycleEnteredNumericStage = false
+    // ?123キーで数字・記号配列を開いたか。設定「?123キーを特殊配列にする」オフのときは
+    // この入口のときだけQWERTY枠の記号配列にし、あA1循環・数値欄の数字段は従来どおり
+    // (数字が打てなくならないため。和之さん指示 2026-12-29)。セッション内のみ
+    private var numSymbolFromQuestionKey = false
+
+    /** いま出している?123配列がQWERTY枠の記号配列か (設定オフかつ?123キーから開いたとき) */
+    val numSymbolQwertyLayout: Boolean
+        get() = subMode == SubMode.NUMSYMBOL && numSymbolFromQuestionKey && !settings.numSymbolSpecial
 
     /**
      * 数字キーボードの実体。分割が効く画面では数字パッド (左右に同じ数字が重複する形) を出さず、
@@ -332,6 +340,7 @@ class InputHandler(
         resetComposition(touchField = !restarting)
         numericField = false
         cycleEnteredNumericStage = false   // 欄が変わったら循環の途中状態は持ち越さない
+        numSymbolFromQuestionKey = false
         predictions = emptyList()
         hostUndoStack.clear()
         when {
@@ -1791,12 +1800,17 @@ class InputHandler(
     fun cycleInputMode() {
         latinWord = ""
         // 入力中の文字は確定しない (英字・数字も続けて足して一緒に変換する: ぱちんこ + CR、2000 + えん)
-        // ?123配列 (NUMSYMBOL) は数字段として扱う: 表示中に循環が呼ばれたら同じ?123へ戻らず、かなへ抜ける
+        // ?123配列 (NUMSYMBOL) は数字段として扱う: 表示中に循環が呼ばれたら同じ?123へ戻らず、かなへ抜ける。
+        // ただし?123キーで開いた配列 (設定オフのQWERTY枠記号配列を含む) は英字/かなの上に重なった
+        // ものとして、開く前の英字/かなから循環を続ける (Aあ→かな、A1あ→数字段)
         val current = when {
+            subMode == SubMode.NUMSYMBOL && numSymbolFromQuestionKey ->
+                if (inputMode == InputMode.ALPHANUMERIC) LeftNumberState.CycleMode.ALPHA else LeftNumberState.CycleMode.KANA
             subMode == SubMode.NUMERIC || subMode == SubMode.NUMSYMBOL -> LeftNumberState.CycleMode.NUMERIC
             inputMode == InputMode.ALPHANUMERIC -> LeftNumberState.CycleMode.ALPHA
             else -> LeftNumberState.CycleMode.KANA
         }
+        numSymbolFromQuestionKey = false
         when (LeftNumberState.cycleTarget(current, settings.numericPad, leftNumberActive)) {
             LeftNumberState.CycleMode.KANA -> {
                 inputMode = InputMode.HIRAGANA
@@ -1819,6 +1833,7 @@ class InputHandler(
     /** ?123キーで数字・記号配列を開く。循環で入ったのではないので、戻り先は入る前の英字/かなのまま */
     fun openNumSymbol() {
         cycleEnteredNumericStage = false
+        numSymbolFromQuestionKey = true
         subMode = SubMode.NUMSYMBOL
         host.render()
     }
@@ -1831,6 +1846,7 @@ class InputHandler(
     fun returnToMainLayout() {
         if (cycleEnteredNumericStage) inputMode = InputMode.HIRAGANA
         cycleEnteredNumericStage = false
+        numSymbolFromQuestionKey = false
         subMode = SubMode.KANA
         host.render()
     }

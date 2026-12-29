@@ -180,6 +180,14 @@ class Settings(context: Context) {
         get() = p.getBoolean("numericPad", false)
         set(v) = p.edit().putBoolean("numericPad", v).apply()
 
+    /** ?123キーを特殊配列にする (既定オン=現状の数字・記号配列)。
+     *  オフのときはQWERTYの枠のまま、英文字部分 (Q〜M) を記号キーに替えた配列を出す
+     *  (割り当てのない qwer は入力できない。和之さん指示 2026-12-29)。
+     *  あA1循環・数値欄の数字段は数字入力のため、設定によらず従来どおり */
+    var numSymbolSpecial: Boolean
+        get() = p.getBoolean("numSymbolSpecial", true)
+        set(v) = p.edit().putBoolean("numSymbolSpecial", v).apply()
+
     // 通常幅・位置の設定は廃止 (非分割かつ片手オフは100%固定)。旧 widthPercent/offsetPercent の保存値は読まない
 
     /** 分割の中央ギャップ (全幅に対する%、既定20、10〜50)。メイン画面でのみ実質有効。画面×向き別記憶の形に揃える */

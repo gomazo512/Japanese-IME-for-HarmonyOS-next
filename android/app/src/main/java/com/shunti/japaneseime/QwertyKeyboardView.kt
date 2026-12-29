@@ -15,6 +15,8 @@ import android.view.View
  * QWERTY のキーボード (HarmonyOS 版 components/KeyboardView.ets)。かなモードではローマ字で打つ。
  * 5 段: 数字 / q〜p / a〜l (かなでは最後に ー) / ⇧ z〜m ⌫ / [あA1] [?123] [、] [空白] [。] [確定]。モードキーは設定ONで あA1/A1あ の3状態循環 (数字段は分割時?123配列)、OFFで あA/Aあ の2状態。
  * ?123 で数字・記号配列 (4段、SplitGeometry.numSymbolRows) に切り替わり、!?# で記号パレット、あいうで戻る。
+ * 設定「?123キーを特殊配列にする」オフのときは、?123でQWERTY枠の記号配列 (5段、
+ * SplitGeometry.qwertySymbolRows、qwerと⇧は無効) が出て、ABCで戻る。
  * 非分割?123の左縦列 (演算子と括弧) は縦スクロールでき、ドラッグで括弧が現れる (タップは入力)。
  * 配置の表は Tables (HarmonyOS 版から生成)。描画も当たり判定も自前。
  */
@@ -183,6 +185,12 @@ class QwertyKeyboardView(
 
     private fun rows(): List<List<Key>> {
         if (h.subMode == InputHandler.SubMode.NUMSYMBOL) {
+            if (h.numSymbolQwertyLayout) {
+                val modeLabel = LeftNumberState.modeKeyLabel(kana, h.settings.numericPad, leftNumberActive = h.leftNumberActive)
+                val space = if (!kana) "space" else h.spaceLabel("空白")
+                return SplitGeometry.qwertySymbolRows(split, kana, modeLabel, space, h.enterLabel(), gapPercent)
+                    .map { row -> row.map { Key(it.label, it.action, it.weight) } }
+            }
             return SplitGeometry.numSymbolRows(split, h.spaceLabel("␣"), h.enterLabel(), gapPercent, leftScrollRows)
                 .map { row -> row.map { Key(it.label, it.action, it.weight, it.hFrac, it.yOffFrac, it.advance, it.scrollColumn) } }
         }
@@ -247,8 +255,10 @@ class QwertyKeyboardView(
                 // 左縦列はスクロールでキーが作り直されるため、押下表示はラベルで照合する
                 val isPressed = k === pressed ||
                     (k.scrollColumn && pressed?.scrollColumn == true && k.label == pressed?.label)
+                val disabled = k.action.startsWith("disabled:")
                 keyPaint.color = theme.getValue(
                     when {
+                        disabled -> "specialBg"   // 割り当てのないキー (qwer・⇧) は薄く、押下表示もしない
                         isPressed -> if (special) "funcBg" else "accentSoft"
                         k.action == "enter" -> "accent"   // 改行／確定キーは常時アクセント色 (2026-12-27)
                         k.action == "shift" && shift > 0 -> "accent"
@@ -258,7 +268,11 @@ class QwertyKeyboardView(
                 )
                 canvas.drawRoundRect(rect, 7 * dp, 7 * dp, keyPaint)
                 val onAccent = k.action == "enter" || (k.action == "shift" && shift > 0)
-                text.color = theme.getValue(if (onAccent) "onAccent" else "textPrimary")
+                text.color = theme.getValue(when {
+                    disabled -> "textSecondary"
+                    onAccent -> "onAccent"
+                    else -> "textPrimary"
+                })
                 val label = if (k.action.startsWith("char:") && shift > 0) k.label.uppercase() else k.label
                 // 文字サイズはキー矩形に対する比率で決める (Gboard の文字比率、QwertyTextSize)
                 text.textSize = QwertyTextSize.forLabel(label, rect.width(), rect.height())
@@ -306,7 +320,7 @@ class QwertyKeyboardView(
                     gX0 = e.getX(i)
                     gY0 = e.getY(i)
                 }
-                haptic()
+                if (pressed?.action?.startsWith("disabled:") != true) haptic()
                 longFired = false
                 when (pressed?.action) {
                     "del" -> {

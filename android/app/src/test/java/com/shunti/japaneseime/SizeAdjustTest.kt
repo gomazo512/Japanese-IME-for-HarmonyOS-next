@@ -59,8 +59,8 @@ class SizeAdjustTest {
 
     @Test fun widthHandleKinds() {
         fun h(mode: SplitGeometry.Mode, split: Boolean = false, one: String = "off", floating: Boolean = false,
-              oneHandExclude: Boolean = false, tabletExclude: Boolean = false) =
-            SizeAdjust.widthHandle(mode, split, one, floating, oneHandExclude, tabletExclude)
+              oneHandExclude: Boolean = false) =
+            SizeAdjust.widthHandle(mode, split, one, floating, oneHandExclude)
         // 分割有効時のフリック/QWERTYは中央幅
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.FLICK, split = true))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true))
@@ -95,12 +95,12 @@ class SizeAdjustTest {
             h(SplitGeometry.Mode.NUMSYMBOL, one = "right", oneHandExclude = true))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL,
             h(SplitGeometry.Mode.NUMSYMBOL, split = true, one = "left", oneHandExclude = true))
-        // 分割除外オンのQWERTY・?123は分割しないため中央幅にしない (片手除外の有無によらず)
-        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY, tabletExclude = true))
-        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL,
-            h(SplitGeometry.Mode.NUMSYMBOL, split = true, oneHandExclude = true, tabletExclude = true))
+        // 分割の除外は常にオフ: 分割有効時のQWERTY・?123は中央幅、片手中は片手幅
+        assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true))
+        assertEquals(SizeAdjust.WidthHandle.CENTRAL,
+            h(SplitGeometry.Mode.NUMSYMBOL, split = true, oneHandExclude = true))
         assertEquals(SizeAdjust.WidthHandle.ONE_HAND,
-            h(SplitGeometry.Mode.QWERTY, one = "right", tabletExclude = true))
+            h(SplitGeometry.Mode.QWERTY, one = "right"))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.SYMBOL, one = "left"))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.EMOJI, split = true, one = "left"))
         // フローティング中はフローティング幅 (モードによらず調整可)

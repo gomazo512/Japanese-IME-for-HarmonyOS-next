@@ -51,20 +51,17 @@ object SizeAdjust {
 
     /**
      * 幅ハンドルの意味。フローティング中はフローティング幅 (30〜100%)、片手中の通常モードは片手幅 (20〜100%)。
-     * 片手除外がオンのQWERTY・?123と記号・絵文字は片手幅にせず、分割しているときだけ中央幅にする。
-     * 分割除外がオンのQWERTY・?123は分割しないため中央幅にしない。
+     * 片手除外の実効値がオンのQWERTY・?123と記号・絵文字は片手幅にせず、分割しているときだけ中央幅にする。
      * 非分割かつ片手オフは100%固定で無効、全幅固定のモードと分割画面の非分割モードは無効。
      * [splitEligible] はモード込みの分割可否 (SplitGeometry.splitEligibleForMode) を渡す前提。
      */
     fun widthHandle(mode: SplitGeometry.Mode, splitEligible: Boolean, oneHanded: String, floating: Boolean,
-                    oneHandExcludeQwertyNumSymbol: Boolean = false,
-                    tabletExcludeQwertyNumSymbol: Boolean = false): WidthHandle = when {
+                    oneHandExcludeQwertyNumSymbol: Boolean = false): WidthHandle = when {
         floating -> WidthHandle.FLOATING
         SplitGeometry.fullWidthMode(mode, oneHandExcludeQwertyNumSymbol) ->
-            if (splitEligible && SplitGeometry.qwertyNumSymbolMode(mode) && !tabletExcludeQwertyNumSymbol)
+            if (splitEligible && SplitGeometry.qwertyNumSymbolMode(mode))
                 WidthHandle.CENTRAL else WidthHandle.DISABLED_FULL
         oneHanded != "off" -> WidthHandle.ONE_HAND
-        SplitGeometry.qwertyNumSymbolMode(mode) && tabletExcludeQwertyNumSymbol -> WidthHandle.DISABLED_FULL
         splitEligible && (mode == SplitGeometry.Mode.FLICK || mode == SplitGeometry.Mode.QWERTY || mode == SplitGeometry.Mode.NUMSYMBOL || mode == SplitGeometry.Mode.TEMPLATE) -> WidthHandle.CENTRAL
         splitEligible -> WidthHandle.DISABLED_FULL
         else -> WidthHandle.DISABLED_FULL

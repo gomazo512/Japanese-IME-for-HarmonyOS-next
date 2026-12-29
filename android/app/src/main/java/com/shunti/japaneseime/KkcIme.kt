@@ -200,10 +200,14 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun oneHandWidthPercent() = previewOneHandWidth ?: settings.oneHandWidthPercentFor(sizeProfile())
     private fun floatWidthPercent() = previewFloatWidth ?: settings.floatWidthPercentFor(sizeProfile())
 
+    /** 片手除外の実効値。カバー画面のみ設定が効き、メイン画面では常にオフ (和之さん指示 2026-12-30) */
+    private fun oneHandExclude() = SplitGeometry.oneHandExcludeEffective(
+        settings.oneHandExcludeQwertyNumSymbol, sizeProfile().screen == SizeAdjust.ScreenClass.COVER)
+
     private fun sig() = listOf(
         settings.isDark(this), sizeProfile(), heightPercent(), settings.flickHints, settings.flickGuide, settings.flickGuideAbove, gapPercent(), settings.bottomExtraDp,
         settings.oneHanded, settings.floating, settings.splitKeyboard, settings.splitMinWidthDp,
-        settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol,
+        oneHandExclude(),
         resources.configuration.orientation, resources.configuration.screenWidthDp,
         oneHandWidthPercent(), floatWidthPercent(),
         settings.flickThresholdDp, settings.longPressMs, settings.candidateRows, settings.candidateTextSp, settings.candidateRowDp,
@@ -219,7 +223,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             InputHandler.SubMode.MENU -> SplitGeometry.Mode.MENU
             InputHandler.SubMode.TEMPLATE -> SplitGeometry.Mode.TEMPLATE
             InputHandler.SubMode.SYMBOL -> SplitGeometry.Mode.SYMBOL
-            // ?123の数字・記号配列。片手・タブレットの除外設定で実効幅が変わる (和之さん指示 2026-12-29)
+            // ?123の数字・記号配列。片手除外 (カバー画面のみ) で実効幅が変わる (和之さん指示 2026-12-29・30)
             InputHandler.SubMode.NUMSYMBOL -> SplitGeometry.Mode.NUMSYMBOL
             InputHandler.SubMode.EMOJI -> SplitGeometry.Mode.EMOJI
             InputHandler.SubMode.KANA -> when (layout) {
@@ -235,7 +239,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
         if (settings.floating) "off" else settings.oneHanded, settings.floating,
         oneHandWidthPercent(), floatWidthPercent(), settings.splitMinWidthDp,
-        settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol,
+        oneHandExclude(),
     )
 
     /**
@@ -980,7 +984,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override val floating get() = settings.floating
     override val splitTile get() = SplitGeometry.menuSplitTile(
         settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating, settings.splitMinWidthDp,
-        settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol,
+        oneHandExclude(),
     )
     override val themeLabel get() = Themes.shortLabel(settings.theme)
     override val clipHistory: List<ClipStore.Clip> get() = clipStore.list()
@@ -1016,7 +1020,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun applySplitToggle(): Boolean {
         val t = SizeAdjust.splitToggle(
             settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating,
-            SplitGeometry.fullWidthMode(currentMode(), settings.oneHandExcludeQwertyNumSymbol), settings.splitMinWidthDp,
+            SplitGeometry.fullWidthMode(currentMode(), oneHandExclude()), settings.splitMinWidthDp,
         )
         settings.splitKeyboard = t.splitKeyboard
         if (t.clearOneHanded) settings.oneHanded = "off"
@@ -1146,9 +1150,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         currentMode(),
         SplitGeometry.splitEligibleForMode(currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
             if (settings.floating) "off" else settings.oneHanded, settings.floating, settings.splitMinWidthDp,
-            settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol),
+            oneHandExclude()),
         settings.oneHanded, settings.floating,
-        settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol,
+        oneHandExclude(),
     )
 
     /** 高さプレビュー: 全Viewの行高を書き換えて即時反映 (作り直しなし) */

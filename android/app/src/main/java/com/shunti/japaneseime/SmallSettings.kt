@@ -94,6 +94,19 @@ object LatinVariants {
         if (enabled && alphanumeric && idle && allowed && word.isNotEmpty() && before == word) variants(word) else emptyList()
 }
 
+/**
+ * 候補チップのフォント判定。全角英数字だけのチップは端末標準フォントで描く。
+ * 同梱の BIZ UDP ゴシックは全角英数字にも半角と同じプロポーショナル字幅を与えるため
+ * (実測: demo と ｄｅｍｏ の字幅が完全一致)、そのままだと英字表記違いの全角形や
+ * 変換候補の １２３・ＡＢＣ が半角と見分けられない (2026-12-29 不具合)。
+ * 数字は LatinVariants からは出ないが、変換候補の区別のため同じ判定に含める。
+ */
+object CandidateChipFont {
+    /** 表示文字列が全角英数字 (０-９・Ａ-Ｚ・ａ-ｚ) だけからなるか。空文字列は対象外 */
+    fun isFullwidthAlnum(s: String): Boolean =
+        s.isNotEmpty() && s.all { it in '０'..'９' || it in 'Ａ'..'Ｚ' || it in 'ａ'..'ｚ' }
+}
+
 /** ⏎長押しの判定。未確定があるときだけ全部確定し、無ければ通常の⏎ */
 object EnterLongPress {
     enum class Action { COMMIT_ALL, NORMAL_ENTER }

@@ -1602,7 +1602,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 text = if (c.first == MIC_MARK) "" else pillLabel ?: c.first
                 if (c.first == MIC_MARK) setCompoundDrawablesRelativeWithIntrinsicBounds(
                     getDrawable(R.drawable.ic_mic)?.mutate()?.apply { setTint(theme.getValue("accent")) }, null, null, null)
-                typeface = JpFont.get(context)
+                // 全角英数字だけのチップ (英字表記違いの全角形・変換候補の１２３等) は端末標準フォントで描く。
+                // 同梱フォントでは全角英数字も半角と同じ字幅になり、半角候補と見分けられないため
+                typeface = if (CandidateChipFont.isFullwidthAlnum(text.toString()))
+                    android.graphics.Typeface.SANS_SERIF else JpFont.get(context)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.candidateTextSp.toFloat())
                 setTextColor(theme.getValue(if (i == sel) "onAccent" else if (i == micAt) "accent" else "textPrimary"))
                 val isQuasi = surface != null && input.quasiCandidates.contains(surface)

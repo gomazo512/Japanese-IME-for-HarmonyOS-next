@@ -82,6 +82,23 @@ class SmallSettingsTest {
         assertEquals(emptyList<String>(), LatinVariants.chips(true, true, true, true, "demo", null))
     }
 
+    @Test fun candidateChipFont() {
+        // 全角英数字だけのチップは端末標準フォントで描く (同梱フォントでは半角と字幅が同じで見分けられない)
+        assertEquals(true, CandidateChipFont.isFullwidthAlnum("ｄｅｍｏ"))
+        assertEquals(true, CandidateChipFont.isFullwidthAlnum("Ｄｅｍｏ"))
+        assertEquals(true, CandidateChipFont.isFullwidthAlnum("ＤＥＭＯ"))
+        assertEquals(true, CandidateChipFont.isFullwidthAlnum("１２３"))
+        assertEquals(true, CandidateChipFont.isFullwidthAlnum("Ａ１"))
+        assertEquals(true, CandidateChipFont.isFullwidthAlnum("ａ"))
+        // 半角・空 (マイクチップ)・記号やかな混じり・半角カナは対象外
+        assertEquals(false, CandidateChipFont.isFullwidthAlnum("demo"))
+        assertEquals(false, CandidateChipFont.isFullwidthAlnum(""))
+        assertEquals(false, CandidateChipFont.isFullwidthAlnum("ｄｅｍｏ！"))
+        assertEquals(false, CandidateChipFont.isFullwidthAlnum("ｄemo"))
+        assertEquals(false, CandidateChipFont.isFullwidthAlnum("あＡ"))
+        assertEquals(false, CandidateChipFont.isFullwidthAlnum("ｱｲ"))
+    }
+
     @Test fun enterLongPress() {
         assertEquals(EnterLongPress.Action.COMMIT_ALL, EnterLongPress.action(hasComposing = true))
         assertEquals(EnterLongPress.Action.NORMAL_ENTER, EnterLongPress.action(hasComposing = false))

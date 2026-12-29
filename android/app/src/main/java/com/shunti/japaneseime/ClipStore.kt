@@ -22,10 +22,15 @@ class ClipStore private constructor(context: Context) {
 
     private val settings = Settings(context)
 
-    /** kind: 0 文・1 画像・2 動画・3 ほかのファイル。file・thumb は dir の中の名前 */
+    /**
+     * kind: 0 文・1 画像・2 動画・3 ほかのファイル。file・thumb は dir の中の名前。
+     * fromScreenshot は由来: 撮影直後の自動候補で取り込んだものだけ true。
+     * コピーした画像はファイル名が Screenshot_* でも false (表示は「画像」)。
+     */
     class Clip(
         val id: Long, val kind: Int, val text: String, val mime: String, val file: String?, val thumb: String?,
         val size: Long, val time: Long, var pinned: Boolean, val name: String, val durMs: Long, val sig: String,
+        val fromScreenshot: Boolean = false,
     )
 
     val dir = File(context.filesDir, "clips").apply { mkdirs() }
@@ -64,7 +69,7 @@ class ClipStore private constructor(context: Context) {
      * 画像・動画・ファイルの写しを取って履歴に入れる (重いので裏のスレッドで)。読めない・大きすぎるときは null。
      * 同じ中身 (大きさと CRC32 が同じ) なら、前のものを一番上に動かす
      */
-    fun addMedia(cr: ContentResolver, uri: Uri, mimeIn: String?): Clip? {
+    fun addMedia(cr: ContentResolver, uri: Uri, mimeIn: String?, fromScreenshot: Boolean = false): Clip? {
         val mime = (mimeIn?.takeIf { it.isNotEmpty() && it != "*/*" } ?: cr.getType(uri) ?: "application/octet-stream").lowercase()
         val kind = when {
             mime.startsWith("image/") -> 1
@@ -106,7 +111,8 @@ class ClipStore private constructor(context: Context) {
             if (old != null) {   // 同じものをもう一度コピーした: 写しは前のものを使う
                 f.delete()
                 items.remove(old)
-                val c = Clip(id, old.kind, "", old.mime, old.file, old.thumb, old.size, System.currentTimeMillis(), old.pinned, old.name, old.durMs, sig)
+                // 由来と名前は最新の取り込みで上書きする (コピーし直したら「画像」、撮影候補なら「スクリーンショット」)
+                val c = Clip(id, old.kind, "", old.mime, old.file, old.thumb, old.size, System.currentTimeMillis(), old.pinned, name, old.durMs, sig, fromScreenshot)
                 items.add(0, c)
                 save()
                 return c
@@ -132,7 +138,7 @@ class ClipStore private constructor(context: Context) {
             val tf = File(dir, "$id.thumb.jpg")
             runCatching { tf.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } }.getOrNull()?.let { tf.name }
         }
-        val c = Clip(id, kind, "", mime, f.name, tName, size, System.currentTimeMillis(), false, name, dur, sig)
+        val c = Clip(id, kind, "", mime, f.name, tName, size, System.currentTimeMillis(), false, name, dur, sig, fromScreenshot)
         synchronized(this) {
             items.add(0, c)
             prune()
@@ -190,7 +196,9 @@ class ClipStore private constructor(context: Context) {
             val o = a.optJSONObject(i) ?: continue
             val c = Clip(o.optLong("id"), o.optInt("kind"), o.optString("text"), o.optString("mime"), o.optString("file").ifEmpty { null },
                 o.optString("thumb").ifEmpty { null }, o.optLong("size"), o.optLong("time"), o.optBoolean("pinned"), o.optString("name"),
-                o.optLong("dur"), o.optString("sig"))
+                o.optLong("dur"), o.optString("sig"),
+                // 由来を保存する前のデータはキー自体が無いので名前から推定する (保存済みの false と区別する)
+                if (o.has("src")) o.optBoolean("src") else ClipIntake.isScreenshot(o.optString("name")))
             if (c.kind != 0 && fileOf(c) == null) continue   // 写しが消えている
             items.add(c)
         }
@@ -201,7 +209,7 @@ class ClipStore private constructor(context: Context) {
         for (c in items) a.put(JSONObject().apply {
             put("id", c.id); put("kind", c.kind); put("text", c.text); put("mime", c.mime); put("file", c.file ?: "")
             put("thumb", c.thumb ?: ""); put("size", c.size); put("time", c.time); put("pinned", c.pinned); put("name", c.name)
-            put("dur", c.durMs); put("sig", c.sig)
+            put("dur", c.durMs); put("sig", c.sig); put("src", c.fromScreenshot)
         })
         runCatching {
             val tmp = File(dir, "clips.json.tmp")
@@ -255,9 +263,12 @@ object ClipIntake {
             "スクリーンショット" in s || "screenshots/" in s
     }
 
-    /** 候補帯の貼り付けチップに出す短い名前 */
-    fun preview(kind: Int, name: String): String = when {
-        kind == 1 && isScreenshot(name) -> "スクリーンショット"
+    /**
+     * 候補帯の貼り付けチップに出す短い名前。「スクリーンショット」は中身ではなく由来
+     * (撮影直後の自動候補) を表す。コピーした画像は名前が Screenshot_* でも「画像」。
+     */
+    fun preview(kind: Int, name: String, fromScreenshot: Boolean = false): String = when {
+        kind == 1 && fromScreenshot -> "スクリーンショット"
         kind == 1 -> "画像"
         kind == 2 -> "動画"
         name.isEmpty() -> "ファイル"

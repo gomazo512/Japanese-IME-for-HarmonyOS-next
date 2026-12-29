@@ -26,8 +26,13 @@ class ClipIntakeTest {
         assertTrue(ClipIntake.isScreenshot("Pictures/Screenshots/abc.png"))
         assertTrue(ClipIntake.isScreenshot("スクリーンショット"))
         assertFalse(ClipIntake.isScreenshot("IMG_0001.jpg"))
-        assertEquals("スクリーンショット", ClipIntake.preview(1, "Screenshot_20261227_231000.jpg"))
+        // 表示は由来で決まる: コピーした画像は名前が Screenshot_* でも「画像」、
+        // 撮影直後の自動候補だけ「スクリーンショット」(名前によらない)
+        assertEquals("画像", ClipIntake.preview(1, "Screenshot_20261227_231000.jpg"))
+        assertEquals("画像", ClipIntake.preview(1, "Screenshot_20261227_231000.jpg", fromScreenshot = false))
+        assertEquals("スクリーンショット", ClipIntake.preview(1, "IMG_0001.jpg", fromScreenshot = true))
         assertEquals("画像", ClipIntake.preview(1, "IMG_0001.jpg"))
         assertEquals("動画", ClipIntake.preview(2, "Screenshot.mp4"))
+        assertEquals("動画", ClipIntake.preview(2, "Screenshot.mp4", fromScreenshot = true))
     }
 }

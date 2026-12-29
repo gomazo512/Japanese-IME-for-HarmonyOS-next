@@ -21,6 +21,21 @@ object SplitGeometry {
     /** 塊の実効幅。widthPercent/offsetPercent は画面に対する%、split はこのモードで左右分割するか */
     data class EffectiveWidth(val widthPercent: Int, val offsetPercent: Int, val split: Boolean)
 
+    /**
+     * 塊の幅の分母にする可用幅 (px)。表示全体の幅ではなく IME 窓の実幅から左右の余白
+     * (横向きのナビゲーションバー・カットアウト分) を引いたもの。窓が既にそれらを避けて
+     * 置かれる端末では root 幅自体が狭く余白は0、edge-to-edge で窓が全面なら余白が入る。
+     * どちらでもこの式で正しくなる (表示幅から insets を引く式と混ぜると二重引きになる)。
+     * root 未レイアウト (幅0) のときだけ表示幅から余白を引いた暫定値を使う。
+     */
+    fun availableWidth(rootWidth: Int, padLeft: Int, padRight: Int, displayWidth: Int): Int {
+        val base = if (rootWidth > 0) rootWidth else displayWidth
+        return (base - padLeft - padRight).coerceAtLeast(0)
+    }
+
+    /** 辺ごとの余白。ナビゲーションバーとカットアウトは重なるので合計せず大きい方を取る */
+    fun sideInset(nav: Int, cutout: Int): Int = maxOf(nav, cutout).coerceAtLeast(0)
+
     /** 分割の前提が揃っているか (片手・フローティング中は分割しない。設定値は保持) */
     fun splitEligible(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean,
                       splitMinWidthDp: Int = SPLIT_MIN_WIDTH_DP): Boolean =

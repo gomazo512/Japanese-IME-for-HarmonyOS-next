@@ -86,6 +86,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private var sidePane: LinearLayout? = null   // 片手の空いた側 (幅調整で塊と一緒に動かす)
     private var theme: Map<String, Int> = emptyMap()
     private var navInset = 0   // 画面下のナビゲーションバーの高さ (最後に分かった値)
+    // 左右の余白 (横向きのナビゲーションバー・カットアウト分)。回転で辺が反転するので
+    // 画面×向きが変わったら捨てる (古い辺に残ると反対側が切れたままになる)
+    private var sideInsetL = 0
+    private var sideInsetR = 0
+    private var sideInsetProfile: SizeAdjust.Profile? = null
 
     // クリップボード: 履歴は ClipStore (文・画像・動画を保存。2026-11-05)。fresh = まだ貼っていない新しいコピー
     private lateinit var clipStore: ClipStore
@@ -230,6 +235,18 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
      * モード切替で実効幅が変わる (QWERTY・記号・絵文字は全幅、分割時は全幅) ため、表示のたびに塊の幅・左余白を当て直す。
      * 片手・フローティング中も幅調整のプレビューで塊の幅を当て直す。分割表示とグライドの有効・無効もここで合わせる
      */
+    /**
+     * 塊の幅の分母にする可用幅 (px)。表示全体ではなく IME 窓の実幅から左右余白を引く
+     * (カバー横向きで右端キーが見切れた件。窓が全面なら余白が、窓自体が狭ければ実幅が効く)。
+     * フローティングは窓が全面前提の現行維持だが、実幅が分かる場合はそれを超えない。
+     */
+    private fun availableWidth(): Int {
+        val r = root
+        val padL = if (settings.floating) 0 else sideInsetL
+        val padR = if (settings.floating) 0 else sideInsetR
+        return SplitGeometry.availableWidth(r?.width ?: 0, padL, padR, resources.displayMetrics.widthPixels)
+    }
+
     private fun applyEffectiveWidth() {
         val eff = effectiveWidth()
         flick?.split = eff.split && currentMode() == SplitGeometry.Mode.FLICK
@@ -251,8 +268,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         menu?.gapPercent = gapPercent()
         updateAdjustBar()
         val b = block ?: return
-        val screenW = resources.displayMetrics.widthPixels
-        val w = screenW * eff.widthPercent / 100
+        val screenW = availableWidth()
+        val w = (screenW * eff.widthPercent / 100).coerceAtLeast(0)
         val lp = b.layoutParams as? FrameLayout.LayoutParams ?: return
         if (settings.floating) {
             // 幅だけ当て直し、位置は保存位置へ寄せ直す (はみ出し防止)
@@ -298,7 +315,13 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     override fun onCreateInputView(): View {
         val dp = resources.displayMetrics.density
-        val screenW = resources.displayMetrics.widthPixels
+        // 初期幅は暫定値 (root 未レイアウト)。レイアウト/insets 到着時に applyEffectiveWidth で当て直す。
+        // 左右余白のキャッシュは同じ画面×向きのときだけ使う (回転で辺が反転するため)
+        if (sideInsetProfile != sizeProfile()) { sideInsetL = 0; sideInsetR = 0; sideInsetProfile = sizeProfile() }
+        val screenW = SplitGeometry.availableWidth(
+            0, if (settings.floating) 0 else sideInsetL, if (settings.floating) 0 else sideInsetR,
+            resources.displayMetrics.widthPixels,
+        )
         viewSig = sig()
         theme = if (settings.isDark(this)) tables.DARK_THEME else tables.LIGHT_THEME
         val floating = settings.floating
@@ -439,17 +462,43 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             // 何も空けない。決め打ちの最低値は置かない (Xperia 1 II でバーの上に 2 重の空白ができた)。
             // ボタンの当たる範囲 (tappableElement) がバーの高さより大きく知らされる端末もあるので、大きい方を使う。
             // 設定の「キーボードの下の余白」はその上に足す。作り直した画面には知らせが来ないことがあるので、最後に分かった値を先に当てておく
+            // 左右も同じ理屈: 横向きではナビゲーションバー・カットアウトが左右の辺に来て、
+            // 窓がその下まで広がると右端キーが見切れる (カバー横向きで実測)。辺ごとに
+            // ナビバーとカットアウトの大きい方を余白にし、塊の幅は可用幅 (実幅-左右余白) で決める。
+            // ジェスチャー判定域 (systemGestures) は含めない (不必要に狭くなる)
             val extra = (settings.bottomExtraDp * dp).toInt()
             fun pad(nav: Int) = nav + extra
-            r.setPadding(0, 0, 0, pad(navInset))
+            r.setPadding(sideInsetL, 0, sideInsetR, pad(navInset))
             r.setOnApplyWindowInsetsListener { v, insets ->
-                val bottom = if (android.os.Build.VERSION.SDK_INT >= 30) maxOf(
-                    insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom,
-                    insets.getInsets(android.view.WindowInsets.Type.tappableElement()).bottom)
-                else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
+                if (root !== r) return@setOnApplyWindowInsetsListener insets   // 作り直しで捨てた旧画面
+                val bottom: Int
+                val leftI: Int
+                val rightI: Int
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars())
+                    val cut = insets.getInsets(android.view.WindowInsets.Type.displayCutout())
+                    bottom = maxOf(nav.bottom, insets.getInsets(android.view.WindowInsets.Type.tappableElement()).bottom)
+                    leftI = SplitGeometry.sideInset(nav.left, cut.left)
+                    rightI = SplitGeometry.sideInset(nav.right, cut.right)
+                } else {
+                    @Suppress("DEPRECATION")
+                    run {
+                        bottom = insets.systemWindowInsetBottom
+                        leftI = insets.systemWindowInsetLeft
+                        rightI = insets.systemWindowInsetRight
+                    }
+                }
                 navInset = bottom
-                v.setPadding(0, 0, 0, pad(bottom))
+                sideInsetL = leftI
+                sideInsetR = rightI
+                sideInsetProfile = sizeProfile()
+                v.setPadding(leftI, 0, rightI, pad(bottom))
+                applyEffectiveWidth()   // 可用幅が変わるので塊の幅・位置を当て直す
                 insets
+            }
+            // root の実幅が決まった・変わったとき (初回レイアウト、回転、窓の置き方変化) も当て直す
+            r.addOnLayoutChangeListener { _, l, _, rr, _, ol, _, orr, _ ->
+                if (root === r && rr - l != orr - ol) applyEffectiveWidth()
             }
             r.post { r.requestApplyInsets() }
         }
@@ -796,7 +845,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 main.post { screenshotCheckInFlight = false }
                 return@execute
             }
-            val c = runCatching { clipStore.addMedia(contentResolver, uri, mime) }.getOrNull()
+            val c = runCatching { clipStore.addMedia(contentResolver, uri, mime, fromScreenshot = true) }.getOrNull()
             main.post {
                 screenshotCheckInFlight = false
                 if (c == null) return@post   // 読めなかったら印を付けず、次に開いたときに再試行
@@ -1519,7 +1568,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             freshClip?.let { c ->
                 val preview = if (c.kind == 0) {
                     c.text.replace('\n', ' ').let { if (it.length > 14) it.take(14) + "…" else it }
-                } else ClipIntake.preview(c.kind, c.name)
+                } else ClipIntake.preview(c.kind, c.name, c.fromScreenshot)
                 chips.add(CLIP_PREFIX + preview to { pasteClip(c) })
                 clipAt = chips.size - 1
             }
@@ -1639,8 +1688,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             for (tv in chipViews) b.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, rowH))
         } else {
             b.orientation = LinearLayout.VERTICAL
-            val avail = (scroll?.width?.takeIf { it > 0 }
-                ?: (resources.displayMetrics.widthPixels * effectiveWidth().widthPercent / 100 - (44 * dp).toInt()))
+            // ⚙44dp + 残りが候補帯。幅変更直後の旧 scroll 幅に頼らず可用幅から決める
+            val avail = (availableWidth() * effectiveWidth().widthPercent / 100 - (44 * dp).toInt())
                 .coerceAtLeast((80 * dp).toInt())
             val widths = chipViews.map { tv ->
                 val drawW = tv.compoundDrawablesRelative.filterNotNull()

@@ -11,7 +11,7 @@ class ClipChipTest {
         assertTrue(ClipChip.showsThumbnail(1, hasThumb = true))
         assertFalse(ClipChip.showsIcon(1, hasThumb = true))
         assertEquals("スクリーンショット",
-            ClipChip.label(ClipIntake.preview(1, "Screenshot_20261229_075253.jpg")))
+            ClipChip.label(ClipIntake.preview(1, "Screenshot_20261229_075253.jpg", fromScreenshot = true)))
         assertEquals("画像", ClipChip.label(ClipIntake.preview(1, "IMG_0001.jpg")))
         assertEquals("動画", ClipChip.label(ClipIntake.preview(2, "movie.mp4")))
     }

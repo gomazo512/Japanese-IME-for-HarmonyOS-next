@@ -323,4 +323,20 @@ class SplitGeometryTest {
         assertTrue("back" in actions && "palette" in actions && "space" in actions && "del" in actions && "enter" in actions)
         for (d in "1234567890") assertTrue("digit:$d", "digit:$d" in actions)
     }
+
+    @Test fun availableWidthUsesWindowWidthMinusSideInsets() {
+        // カバー横向き実測: 表示2048px、右81pxがナビバー/カットアウトの黒帯で可視約1967px
+        assertEquals(1967, SplitGeometry.availableWidth(2048, 0, 81, 2048))
+        // 窓自体が黒帯を避けて置かれる端末: root幅が狭く余白0でも同じ可用幅 (二重引きしない)
+        assertEquals(1967, SplitGeometry.availableWidth(1967, 0, 0, 2048))
+        // root未レイアウト (幅0) は表示幅から余白を引いた暫定値
+        assertEquals(1967, SplitGeometry.availableWidth(0, 0, 81, 2048))
+        // 左右両辺・遷移状態でも負にならない
+        assertEquals(1900, SplitGeometry.availableWidth(2048, 67, 81, 2048))
+        assertEquals(0, SplitGeometry.availableWidth(100, 80, 80, 2048))
+        // 辺ごとの余白はナビバーとカットアウトの大きい方 (合計しない)
+        assertEquals(81, SplitGeometry.sideInset(81, 40))
+        assertEquals(81, SplitGeometry.sideInset(0, 81))
+        assertEquals(0, SplitGeometry.sideInset(-1, 0))
+    }
 }

@@ -1610,16 +1610,22 @@ class InputHandler(
         handleDirectKana(s)
     }
 
-    fun cycleInputMode() {
+    /**
+     * モードキーでの循環。QWERTYの「あA/Aあ」は includeNumeric=false で かな⇔英字 の2状態だけ
+     * (数字・記号は専用の?123キー。Aあで数字段へ進むと、分割時は?123配列が出てしまう 2026-12-29)。
+     * フリック「あA1」・GODAN「あa1」は従来どおり数字段を含む。
+     */
+    fun cycleInputMode(includeNumeric: Boolean = true) {
         latinWord = ""
         // 入力中の文字は確定しない (英字・数字も続けて足して一緒に変換する: ぱちんこ + CR、2000 + えん)
         // 左数字が有効な間は かな⇔英字 の2状態だけ (左に数字があるため数字パッドへ行かない)
+        // ?123配列 (NUMSYMBOL) は数字段として扱う: 表示中に循環が呼ばれたら同じ?123へ戻らず、かなへ抜ける
         val current = when {
-            subMode == SubMode.NUMERIC -> LeftNumberState.CycleMode.NUMERIC
+            subMode == SubMode.NUMERIC || subMode == SubMode.NUMSYMBOL -> LeftNumberState.CycleMode.NUMERIC
             inputMode == InputMode.ALPHANUMERIC -> LeftNumberState.CycleMode.ALPHA
             else -> LeftNumberState.CycleMode.KANA
         }
-        when (LeftNumberState.cycleTarget(current, settings.numericPad, leftNumber && leftNumberEligible)) {
+        when (LeftNumberState.cycleTarget(current, settings.numericPad, leftNumber && leftNumberEligible, includeNumeric)) {
             LeftNumberState.CycleMode.KANA -> {
                 inputMode = InputMode.HIRAGANA
                 subMode = SubMode.KANA

@@ -146,7 +146,8 @@ class KeyboardView(
             // 数字パッドに回さない設定なら 1 は書かない (ユーザー 2026-10-14)
             h.subMode == InputHandler.SubMode.NUMERIC -> "1あA"
             h.inputMode == InputHandler.InputMode.ALPHANUMERIC -> if (h.settings.numericPad) "A1あ" else "Aあ"
-            else -> if (h.settings.numericPad) "あA1" else "あA"
+            // 英字QWERTYの「Aあ」はかなへ直接戻るため循環に数字段が無く「1」を書かない (2026-12-29)
+            else -> if (LeftNumberState.cycleIncludesNumeric(h.settings.numericPad, h.settings.alphaLayout == "QWERTY")) "あA1" else "あA"
         }
     } else when (row) {
         0 -> "⌫"

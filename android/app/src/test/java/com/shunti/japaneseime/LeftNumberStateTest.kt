@@ -59,6 +59,35 @@ class LeftNumberStateTest {
         assertEquals(LeftNumberState.CycleMode.KANA, LeftNumberState.cycleTarget(LeftNumberState.CycleMode.ALPHA, false, false))
     }
 
+    @Test fun cycleQwertyModeKeyIsTwoState() {
+        // QWERTYの「あA/Aあ」は数字段を含まない (includeNumeric=false)。
+        // numericPad ON・分割時でも英字からかなへ直接戻り、?123配列が出ない (2026-12-29不具合)
+        for (numericPad in listOf(true, false)) {
+            for (leftNumberActive in listOf(true, false)) {
+                assertEquals(
+                    LeftNumberState.CycleMode.ALPHA,
+                    LeftNumberState.cycleTarget(LeftNumberState.CycleMode.KANA, numericPad, leftNumberActive, includeNumeric = false),
+                )
+                assertEquals(
+                    LeftNumberState.CycleMode.KANA,
+                    LeftNumberState.cycleTarget(LeftNumberState.CycleMode.ALPHA, numericPad, leftNumberActive, includeNumeric = false),
+                )
+                assertEquals(
+                    LeftNumberState.CycleMode.KANA,
+                    LeftNumberState.cycleTarget(LeftNumberState.CycleMode.NUMERIC, numericPad, leftNumberActive, includeNumeric = false),
+                )
+            }
+        }
+    }
+
+    @Test fun cycleIncludesNumericOnlyWithAlphaFlick() {
+        // かな側表示の「1」は、英字フリック「A1あ」から数字段へ進めるときだけ
+        assertTrue(LeftNumberState.cycleIncludesNumeric(numericPad = true, alphaLayoutQwerty = false))
+        assertFalse(LeftNumberState.cycleIncludesNumeric(numericPad = true, alphaLayoutQwerty = true))
+        assertFalse(LeftNumberState.cycleIncludesNumeric(numericPad = false, alphaLayoutQwerty = false))
+        assertFalse(LeftNumberState.cycleIncludesNumeric(numericPad = false, alphaLayoutQwerty = true))
+    }
+
     @Test fun numericPadReplacedOnlyWhenSplit() {
         // 分割が効く画面では数字パッドを出さず?123配列へ (和之さん指示 2026-12-29)
         assertTrue(LeftNumberState.numericPadReplacedByNumSymbol(splitEligible = true))

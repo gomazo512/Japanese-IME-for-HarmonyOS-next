@@ -30,10 +30,14 @@ object LeftNumberState {
     /**
      * あA1循環の遷移先。左数字が有効な間 (状態ONかつ分割可能) は かな⇔英字 の2状態だけで、
      * 数字パッドへ行かない。英字からもかな (左数字) へ直接戻る。
+     * QWERTYの「あA/Aあ」キーも2状態だけ (includeNumeric=false。数字・記号は専用の?123キーで開くため、
+     * Aあで数字段へ進むと表示と食い違う。分割時は数字段の実体が?123配列になり不具合として見えた 2026-12-29)。
      * それ以外は現行循環 (かな→英字→数字パッドは設定ONのときだけ→かな)。
      */
-    fun cycleTarget(current: CycleMode, numericPad: Boolean, leftNumberActive: Boolean): CycleMode =
-        if (leftNumberActive) {
+    fun cycleTarget(
+        current: CycleMode, numericPad: Boolean, leftNumberActive: Boolean, includeNumeric: Boolean = true,
+    ): CycleMode =
+        if (leftNumberActive || !includeNumeric) {
             when (current) {
                 CycleMode.KANA -> CycleMode.ALPHA
                 CycleMode.ALPHA, CycleMode.NUMERIC -> CycleMode.KANA
@@ -45,6 +49,14 @@ object LeftNumberState {
                 CycleMode.NUMERIC -> CycleMode.KANA
             }
         }
+
+    /**
+     * かな側のモードキー表示に「1」を含めるか (あA1/あa1)。数字段へ進むのは英字フリック画面の
+     * 「A1あ」からだけなので、英字がQWERTY (「Aあ」でかなへ直接戻る) のときは循環に数字段が無く、
+     * 表示も「あA/あa」にする (表示と遷移の一致、2026-12-29)。
+     */
+    fun cycleIncludesNumeric(numericPad: Boolean, alphaLayoutQwerty: Boolean): Boolean =
+        numericPad && !alphaLayoutQwerty
 
     /**
      * 数字パッドを ?123 の数字・記号配列に置き換えるか。分割が効く画面では数字パッド

@@ -11,7 +11,9 @@ class SplitGeometryTest {
     private fun eff(
         mode: SplitGeometry.Mode, screenWidthDp: Int = 800, splitKeyboard: Boolean = true,
         oneHanded: String = "off", floating: Boolean = false,
-    ) = SplitGeometry.effectiveWidth(mode, splitKeyboard, screenWidthDp, oneHanded, floating)
+        mainScreen: Boolean = false, qwertySymbol: Boolean = false,
+    ) = SplitGeometry.effectiveWidth(mode, splitKeyboard, screenWidthDp, oneHanded, floating,
+        mainScreen = mainScreen, qwertySymbol = qwertySymbol)
 
     @Test fun splitBoundary600() {
         assertFalse(SplitGeometry.splitEligible(true, 600, "off", false))
@@ -24,6 +26,12 @@ class SplitGeometryTest {
         assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "off", true))
         assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.FLICK, true, 800, "left", false))
         assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.MENU, true, 800, "left", false))
+        // メイン画面ではQWERTYも片手に寄るので片手中は分割不可、カバー画面では分割可 (和之さん指示 2026-12-29)
+        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "left", false, mainScreen = true))
+        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.QWERTY, true, 800, "off", false, mainScreen = true))
+        // 設定オフの?123記号配列はカバー画面では片手中も分割可、メイン画面では片手に寄り分割不可
+        assertTrue(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.NUMSYMBOL, true, 800, "left", false, qwertySymbol = true))
+        assertFalse(SplitGeometry.splitEligibleForMode(SplitGeometry.Mode.NUMSYMBOL, true, 800, "left", false, mainScreen = true, qwertySymbol = true))
     }
 
     @Test fun splitThresholdSetting() {
@@ -63,6 +71,9 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (メインのみ)"), tile(width = 400, one = "right"))
         assertEquals(SplitGeometry.MenuSplitTile(false, "分割 (メインのみ)"), tile(width = 600, floating = true))
         assertEquals(SplitGeometry.MenuSplitTile(false, "分割"), tile(split = false, one = "left"))
+        // メイン画面で片手中はQWERTYも片手に寄るため「QWERTYのみ」とは出さない
+        assertEquals(SplitGeometry.MenuSplitTile(false, "分割"),
+            SplitGeometry.menuSplitTile(true, 800, "left", false, mainScreen = true))
     }
 
     @Test fun effectiveWidthMatrix() {
@@ -100,26 +111,44 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right"))
         assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right", screenWidthDp = 400))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.NUMSYMBOL, floating = true))
-        // QWERTY・記号・絵文字は片手中でも全幅。広い画面で分割ONならQWERTYは分割、分割OFF・狭い画面は全幅のみ
+        // QWERTYはカバー画面では片手中でも全幅。広い画面で分割ONなら分割、分割OFF・狭い画面は全幅のみ
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left"))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY, oneHanded = "right"))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", splitKeyboard = false))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", screenWidthDp = 400))
+        // メイン画面ではQWERTYも片手モードになる (和之さん指示 2026-12-29)。片手オフなら従来どおり分割
+        assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left", mainScreen = true))
+        assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.QWERTY, oneHanded = "right", mainScreen = true))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY, mainScreen = true))
+        assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.QWERTY, floating = true, mainScreen = true))
+        // 設定オフの?123記号配列: カバー画面は片手でも幅100% (QWERTYと同様、広ければ分割)、メイン画面は片手のまま
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
+            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right", screenWidthDp = 400, qwertySymbol = true))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true),
+            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "left", qwertySymbol = true))
+        assertEquals(SplitGeometry.EffectiveWidth(80, 0, false),
+            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "left", mainScreen = true, qwertySymbol = true))
+        assertEquals(SplitGeometry.EffectiveWidth(80, 100, false),
+            eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right", mainScreen = true, qwertySymbol = true))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true),
+            eff(SplitGeometry.Mode.NUMSYMBOL, mainScreen = true, qwertySymbol = true))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.SYMBOL, oneHanded = "right"))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.EMOJI, oneHanded = "left"))
         // フローティングは窓の意味があるため全モードで維持 (QWERTY・記号・絵文字も窓内)
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.MENU, floating = true))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.QWERTY, floating = true))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.SYMBOL, floating = true))
-        // 片手幅・フローティング幅は30〜100%で調整でき、範囲外は丸める (下限30%は和之さん指示 2026-12-29)
+        // 片手幅は20〜100%・フローティング幅は30〜100%で調整でき、範囲外は丸める (片手下限20%は和之さん指示 2026-12-29)
         assertEquals(SplitGeometry.EffectiveWidth(65, 100, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "right", false, oneHandWidthPercent = 65))
         assertEquals(SplitGeometry.EffectiveWidth(90, 50, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", true, floatWidthPercent = 90))
         assertEquals(SplitGeometry.EffectiveWidth(30, 0, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "left", false, oneHandWidthPercent = 30))
-        assertEquals(SplitGeometry.EffectiveWidth(30, 0, false),
+        assertEquals(SplitGeometry.EffectiveWidth(20, 0, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "left", false, oneHandWidthPercent = 20))
+        assertEquals(SplitGeometry.EffectiveWidth(20, 0, false),
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "left", false, oneHandWidthPercent = 10))
         assertEquals(SplitGeometry.EffectiveWidth(30, 50, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", true, floatWidthPercent = 30))
         assertEquals(SplitGeometry.EffectiveWidth(30, 50, false),
@@ -154,17 +183,18 @@ class SplitGeometryTest {
         }
     }
 
-    @Test fun leftNumberFiveColumnsAndGapTo50() {
-        // 左数字は左右5列 (表示列0..9)。中央ギャップは現行設定 (10〜50%) のまま狭めず、
-        // キー幅を狭めて収める (上限50%は和之さん指示 2026-12-29)
-        assertEquals(50, Settings.GAP_MAX)
+    @Test fun leftNumberFiveColumnsAndGapTo70() {
+        // 左数字は左右5列 (表示列0..9)。中央ギャップは現行設定 (10〜70%) のまま狭めず、
+        // キー幅を狭めて収める (上限70%は和之さん指示 2026-12-29)
+        assertEquals(70, Settings.GAP_MAX)
         assertEquals(10, SplitGeometry.leftNumberGapPercent(10))
         assertEquals(20, SplitGeometry.leftNumberGapPercent(20))
         assertEquals(30, SplitGeometry.leftNumberGapPercent(30))
         assertEquals(50, SplitGeometry.leftNumberGapPercent(50))
+        assertEquals(70, SplitGeometry.leftNumberGapPercent(70))
         assertEquals(10, SplitGeometry.leftNumberGapPercent(0))
-        assertEquals(50, SplitGeometry.leftNumberGapPercent(99))
-        for (gap in listOf(10, 20, 30, 50)) {
+        assertEquals(70, SplitGeometry.leftNumberGapPercent(99))
+        for (gap in listOf(10, 20, 30, 50, 70)) {
             val g = SplitGeometry.leftNumberGapPercent(gap) / 100f
             val block = (1f - g) / 2f
             // 10列ともギャップを跨がず、左右ブロックは各5列で全幅に収まる

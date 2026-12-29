@@ -190,11 +190,11 @@ class Settings(context: Context) {
 
     // 通常幅・位置の設定は廃止 (非分割かつ片手オフは100%固定)。旧 widthPercent/offsetPercent の保存値は読まない
 
-    /** 分割の中央ギャップ (全幅に対する%、既定20、10〜50)。メイン画面でのみ実質有効。画面×向き別記憶の形に揃える */
+    /** 分割の中央ギャップ (全幅に対する%、既定20、10〜70)。メイン画面でのみ実質有効。画面×向き別記憶の形に揃える */
     fun gapPercentFor(profile: SizeAdjust.Profile): Int = intFor("gapPercent", profile, GAP_DEFAULT).coerceIn(GAP_MIN, GAP_MAX)
     fun setGapPercent(profile: SizeAdjust.Profile, v: Int) = putIntFor("gapPercent", profile, v.coerceIn(GAP_MIN, GAP_MAX))
 
-    /** 片手モードの幅 (30〜100%、既定80%)。画面×向き別記憶 */
+    /** 片手モードの幅 (20〜100%、既定80%)。画面×向き別記憶 */
     fun oneHandWidthPercentFor(profile: SizeAdjust.Profile): Int =
         intFor("oneHandWidthPercent", profile, ONE_HAND_PERCENT).coerceIn(ONE_HAND_WIDTH_MIN, 100)
     fun setOneHandWidthPercent(profile: SizeAdjust.Profile, v: Int) =
@@ -311,11 +311,11 @@ class Settings(context: Context) {
         const val HEIGHT_MIN = 60   // 高さの下限 (%)。和之さん指示 2026-12-29
         const val HEIGHT_MAX = 130
         const val WIDTH_MIN = 30          // フローティング幅の下限 (%)。和之さん指示 2026-12-29
-        const val ONE_HAND_WIDTH_MIN = 30 // 片手幅の下限 (%)。和之さん指示 2026-12-29
-        const val ONE_HAND_PERCENT = 80   // 片手モードの幅の既定 (30〜100%で調整可)
+        const val ONE_HAND_WIDTH_MIN = 20 // 片手幅の下限 (%)。和之さん指示 2026-12-29
+        const val ONE_HAND_PERCENT = 80   // 片手モードの幅の既定 (20〜100%で調整可)
         const val FLOAT_PERCENT = 72      // フローティングの幅の既定 (30〜100%で調整可)
         const val GAP_MIN = 10            // 分割ギャップの下限 (%)
-        const val GAP_MAX = 50            // 分割ギャップの上限 (%)。和之さん指示 2026-12-29
+        const val GAP_MAX = 70            // 分割ギャップの上限 (%)。和之さん指示 2026-12-29
         const val GAP_DEFAULT = 20
     }
 }

@@ -4,8 +4,10 @@ package com.shunti.japaneseime
  * 分割キーボードの幾何と実効幅 (純粋関数。設計: shunti-split-design-20261227)。
  * 有効条件は設定ONかつ画面幅がしきい値 (既定600dp、設定で変更可) 超。優先順位は フローティング ＞ 片手 ＞ 分割。
  * 画面別記憶の画面クラス境界 (600dp) はしきい値と別で固定する (しきい値を変えても記憶が入れ替わらないため)。
- * 非分割かつ片手オフ (フローティング以外) は全モード100%固定。QWERTY・記号・絵文字は片手に対しても常に全幅 (分割条件を満たせばQWERTYは分割)。
- * ?123 (NUMSYMBOL) は片手に寄る (和之さん指示 2026-12-29)。片手オフで分割条件を満たせば従来どおり分割する。
+ * 非分割かつ片手オフ (フローティング以外) は全モード100%固定。記号・絵文字は片手に対しても常に全幅。
+ * QWERTYはカバー画面では片手でも幅100% (分割条件を満たせば分割)、メイン画面では片手に寄る (和之さん指示 2026-12-29)。
+ * ?123 (NUMSYMBOL) は片手に寄る。ただし設定「?123キーを特殊配列にする」オフのQWERTY枠記号配列は、
+ * カバー画面では片手でもQWERTYと同様に幅100%、メイン画面では片手のまま。片手オフで分割条件を満たせば従来どおり分割する。
  * フローティングは窓の移動・大きさ自体に意味があるため全モードで維持する。
  */
 object SplitGeometry {
@@ -15,7 +17,7 @@ object SplitGeometry {
 
     /** しきい値設定を範囲に丸める */
     fun clampSplitMinWidth(dp: Int): Int = dp.coerceIn(SPLIT_MIN_WIDTH_MIN, SPLIT_MIN_WIDTH_MAX)
-    const val GAP_DEFAULT_PERCENT = 20   // 中央ギャップ既定 (全幅に対する%、10〜50で可変)
+    const val GAP_DEFAULT_PERCENT = 20   // 中央ギャップ既定 (全幅に対する%、10〜70で可変)
 
     enum class Mode { FLICK, QWERTY, NUMSYMBOL, GODAN, SYMBOL, EMOJI, MENU, VOICE, TEMPLATE }
 
@@ -42,14 +44,26 @@ object SplitGeometry {
                       splitMinWidthDp: Int = SPLIT_MIN_WIDTH_DP): Boolean =
         splitKeyboard && screenWidthDp > clampSplitMinWidth(splitMinWidthDp) && oneHanded == "off" && !floating
 
-    /** 片手によらず全幅にするモード (Mozkey原則)。⚙メニュー・フリック・?123・GODAN・音声は片手に寄る */
-    fun fullWidthMode(mode: Mode): Boolean =
-        mode == Mode.QWERTY || mode == Mode.SYMBOL || mode == Mode.EMOJI
+    /**
+     * 片手によらず全幅にするモード。記号・絵文字は常に全幅。
+     * QWERTYはカバー画面だけ全幅で、メイン画面では片手に寄る。
+     * ?123のうち設定オフのQWERTY枠記号配列 ([qwertySymbol]) もカバー画面だけ全幅で、メイン画面では片手のまま。
+     * ⚙メニュー・フリック・特殊配列の?123・GODAN・音声は片手に寄る。
+     * [mainScreen] は画面クラス (短辺600dp超) がメイン画面かどうか。
+     */
+    fun fullWidthMode(mode: Mode, mainScreen: Boolean = false, qwertySymbol: Boolean = false): Boolean = when (mode) {
+        Mode.SYMBOL, Mode.EMOJI -> true
+        Mode.QWERTY -> !mainScreen
+        Mode.NUMSYMBOL -> qwertySymbol && !mainScreen
+        else -> false
+    }
 
     /** モード込みの分割可否。全幅モードは片手中でも分割でき、フローティング中はどのモードも分割しない */
     fun splitEligibleForMode(mode: Mode, splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean,
-                             splitMinWidthDp: Int = SPLIT_MIN_WIDTH_DP): Boolean =
-        splitEligible(splitKeyboard, screenWidthDp, if (fullWidthMode(mode)) "off" else oneHanded, floating, splitMinWidthDp)
+                             splitMinWidthDp: Int = SPLIT_MIN_WIDTH_DP,
+                             mainScreen: Boolean = false, qwertySymbol: Boolean = false): Boolean =
+        splitEligible(splitKeyboard, screenWidthDp,
+            if (fullWidthMode(mode, mainScreen, qwertySymbol)) "off" else oneHanded, floating, splitMinWidthDp)
 
     /** ⚙メニューの分割タイル表示。active は実際に分割が効いているときだけ */
     data class MenuSplitTile(val active: Boolean, val label: String)
@@ -57,16 +71,17 @@ object SplitGeometry {
     /**
      * 分割タイルは設定値でなく実効状態を表示する。片手・フローティング・カバー画面では
      * 設定を保持したままオフ表示にし、片手と分割が両方オン表示にならないようにする
-     * (片手中もQWERTYは分割されるため、その旨をラベルに出す。タイルを押せば片手・フローティングを
+     * (カバー画面では片手中もQWERTYは分割されるため、その旨をラベルに出す。メイン画面ではQWERTYも片手に寄るので分割は効かない。
+     * タイルを押せば片手・フローティングを
      * 解除して分割を効かせ、カバー画面では設定の反転のみ)。
      */
     fun menuSplitTile(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean,
-                      splitMinWidthDp: Int = SPLIT_MIN_WIDTH_DP): MenuSplitTile = when {
+                      splitMinWidthDp: Int = SPLIT_MIN_WIDTH_DP, mainScreen: Boolean = false): MenuSplitTile = when {
         !splitKeyboard -> MenuSplitTile(false, "分割")
         splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating, splitMinWidthDp) -> MenuSplitTile(true, "分割")
         screenWidthDp <= clampSplitMinWidth(splitMinWidthDp) -> MenuSplitTile(false, "分割 (メインのみ)")
         floating -> MenuSplitTile(false, "分割 (保留)")
-        oneHanded != "off" -> MenuSplitTile(false, "分割 (QWERTYのみ)")
+        oneHanded != "off" -> MenuSplitTile(false, if (mainScreen) "分割" else "分割 (QWERTYのみ)")
         else -> MenuSplitTile(false, "分割")
     }
 
@@ -79,19 +94,21 @@ object SplitGeometry {
         oneHandWidthPercent: Int = Settings.ONE_HAND_PERCENT,
         floatWidthPercent: Int = Settings.FLOAT_PERCENT,
         splitMinWidthDp: Int = SPLIT_MIN_WIDTH_DP,
+        mainScreen: Boolean = false,
+        qwertySymbol: Boolean = false,
     ): EffectiveWidth {
         if (floating) return EffectiveWidth(floatWidthPercent.coerceIn(Settings.WIDTH_MIN, 100), 50, false)
-        if (fullWidthMode(mode)) {
+        if (fullWidthMode(mode, mainScreen, qwertySymbol)) {
             // 片手設定は保持したまま全幅。かなフリックへ戻れば片手が復帰する
-            val split = mode == Mode.QWERTY &&
-                splitEligibleForMode(mode, splitKeyboard, screenWidthDp, oneHanded, floating, splitMinWidthDp)
+            val split = (mode == Mode.QWERTY || mode == Mode.NUMSYMBOL) &&
+                splitEligibleForMode(mode, splitKeyboard, screenWidthDp, oneHanded, floating, splitMinWidthDp, mainScreen, qwertySymbol)
             return EffectiveWidth(100, 50, split)
         }
         if (oneHanded != "off") return EffectiveWidth(oneHandWidthPercent.coerceIn(Settings.ONE_HAND_WIDTH_MIN, 100), if (oneHanded == "left") 0 else 100, false)
         if (splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating, splitMinWidthDp)) {
             // 分割が効く画面では塊は全幅。左右に分けるのはフリック・?123・⚙メニュー・定型文一覧 (GODAN・音声は全幅のまま)
             // 片手・フローティング中は上の分岐で塊ごと寄せ・窓内になるので、メニューもキーボードと同じ側に寄る
-            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.NUMSYMBOL || mode == Mode.MENU || mode == Mode.TEMPLATE)
+            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.QWERTY || mode == Mode.NUMSYMBOL || mode == Mode.MENU || mode == Mode.TEMPLATE)
         }
         // 非分割かつ片手オフは100%固定 (幅調整なし。和之さん指示 2026-12-27)
         return EffectiveWidth(100, 50, false)
@@ -104,7 +121,7 @@ object SplitGeometry {
     private fun gapFraction(gapPercent: Int): Float = gapPercent.coerceIn(Settings.GAP_MIN, Settings.GAP_MAX) / 100f
 
     /**
-     * 左数字時の実効中央幅 (%)。中央ギャップは現行設定 (10〜50%、既定20%) のままで狭めず、
+     * 左数字時の実効中央幅 (%)。中央ギャップは現行設定 (10〜70%、既定20%) のままで狭めず、
      * 左右5列化の分はキー幅を狭めて収める。
      */
     fun leftNumberGapPercent(gapPercent: Int): Int =

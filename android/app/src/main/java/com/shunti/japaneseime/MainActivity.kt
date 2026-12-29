@@ -192,7 +192,7 @@ class MainActivity : Activity() {
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
         col.addView(switch("?123キーを特殊配列にする", settings.numSymbolSpecial) { settings.numSymbolSpecial = it }, lp(top = 8))
-        col.addView(text("オンのときは、QWERTYの?123キーで数字・記号の特殊配列が出ます。オフのときは、QWERTYの枠のまま英文字部分が記号キーに替わった配列が出ます (qwer は入力できません)。あAキーで回る数字段と数値欄では、オフでも従来どおり数字が出ます。", 12f, secondary = true))
+        col.addView(text("オンのときは、QWERTYの?123キーで数字・記号の特殊配列が出ます。オフのときは、QWERTYの枠のまま英文字部分が記号キーに替わった配列が出ます (qwer は入力できません)。オフの配列は、カバー画面では片手モードでも幅100%、メイン画面では片手モードの幅になります。あAキーで回る数字段と数値欄では、オフでも従来どおり数字が出ます。", 12f, secondary = true))
         // フリック感度: 右ほど敏感 (判定距離が短い)。保存値は判定距離dp
         val flickLabel = text("", 14f, secondary = true)
         fun showFlick(dp: Int) { flickLabel.text = "フリック感度  ${dp}dp${if (dp == SmallSettings.FLICK_DEFAULT) " (標準)" else ""}" }
@@ -300,7 +300,7 @@ class MainActivity : Activity() {
             SplitGeometry.SPLIT_MIN_WIDTH_MIN, SplitGeometry.SPLIT_MIN_WIDTH_MAX, 10, settings.splitMinWidthDp) {
             settings.splitMinWidthDp = it
         }, lp(top = 8))
-        col.addView(text("既定は600dpです。画面幅がこの値を超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きませんが、QWERTYは画面いっぱいに広がって分割されます。記号・絵文字の一覧も片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の間は「分割 (QWERTYのみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (短辺600dp) は、この設定では変わりません。", 12f, secondary = true))
+        col.addView(text("既定は600dpです。画面幅がこの値を超えると、フリックとQWERTYを左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間はフリックでは効きません。QWERTYはカバー画面では画面いっぱいに広がって分割されますが、メイン画面では片手モードの幅になります。記号・絵文字の一覧も片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、カバー画面で片手の間は「分割 (QWERTYのみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (短辺600dp) は、この設定では変わりません。", 12f, secondary = true))
         col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
         col.addView(switch("フリックガイドを出す", settings.flickGuide) { settings.flickGuide = it }, lp(top = 8))
         col.addView(text("フリックのキーを押している間、上下左右の字を十字ガイドで大きく出し、今選んでいる字を色で示します。ターンフリック中は現在の選択と、曲げる先の印に追従します。", 12f, secondary = true))

@@ -228,10 +228,14 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         }
     }
 
+    /** メイン画面か (画面クラスは短辺600dp超)。QWERTYと設定オフの?123記号配列の片手扱いが画面で変わる */
+    private fun mainScreen() = sizeProfile().screen == SizeAdjust.ScreenClass.MAIN
+
     private fun effectiveWidth() = SplitGeometry.effectiveWidth(
         currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
         if (settings.floating) "off" else settings.oneHanded, settings.floating,
         oneHandWidthPercent(), floatWidthPercent(), settings.splitMinWidthDp,
+        mainScreen(), input.numSymbolQwertyLayout,
     )
 
     /**
@@ -974,6 +978,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override val floating get() = settings.floating
     override val splitTile get() = SplitGeometry.menuSplitTile(
         settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating, settings.splitMinWidthDp,
+        mainScreen(),
     )
     override val themeLabel get() = listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
     override val clipHistory: List<ClipStore.Clip> get() = clipStore.list()
@@ -1009,7 +1014,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun applySplitToggle(): Boolean {
         val t = SizeAdjust.splitToggle(
             settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating,
-            SplitGeometry.fullWidthMode(currentMode()), settings.splitMinWidthDp,
+            SplitGeometry.fullWidthMode(currentMode(), mainScreen(), input.numSymbolQwertyLayout), settings.splitMinWidthDp,
         )
         settings.splitKeyboard = t.splitKeyboard
         if (t.clearOneHanded) settings.oneHanded = "off"
@@ -1138,8 +1143,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun widthHandleKind(): SizeAdjust.WidthHandle = SizeAdjust.widthHandle(
         currentMode(),
         SplitGeometry.splitEligibleForMode(currentMode(), settings.splitKeyboard, resources.configuration.screenWidthDp,
-            if (settings.floating) "off" else settings.oneHanded, settings.floating, settings.splitMinWidthDp),
-        settings.oneHanded, settings.floating,
+            if (settings.floating) "off" else settings.oneHanded, settings.floating, settings.splitMinWidthDp,
+            mainScreen(), input.numSymbolQwertyLayout),
+        settings.oneHanded, settings.floating, mainScreen(), input.numSymbolQwertyLayout,
     )
 
     /** 高さプレビュー: 全Viewの行高を書き換えて即時反映 (作り直しなし) */

@@ -48,18 +48,19 @@ class SizeAdjustTest {
     }
 
     @Test fun sizeLowerLimits() {
-        // 高さ下限60%・幅下限30% (和之さん指示 2026-12-29)。調整バーのドラッグもこの範囲で止まる
+        // 高さ下限60%・フローティング幅下限30%・片手幅下限20% (和之さん指示 2026-12-29)。調整バーのドラッグもこの範囲で止まる
         assertEquals(60, Settings.HEIGHT_MIN)
         assertEquals(30, Settings.WIDTH_MIN)
-        assertEquals(30, Settings.ONE_HAND_WIDTH_MIN)
+        assertEquals(20, Settings.ONE_HAND_WIDTH_MIN)
         assertEquals(60, SizeAdjust.dragValue(80, -100f, 2f, Settings.HEIGHT_MIN, Settings.HEIGHT_MAX))
-        assertEquals(30, SizeAdjust.dragValue(80, -400f, 4f, Settings.ONE_HAND_WIDTH_MIN, 100))
+        assertEquals(20, SizeAdjust.dragValue(80, -400f, 4f, Settings.ONE_HAND_WIDTH_MIN, 100))
         assertEquals(30, SizeAdjust.dragValue(72, -400f, 4f, Settings.WIDTH_MIN, 100))
     }
 
     @Test fun widthHandleKinds() {
-        fun h(mode: SplitGeometry.Mode, split: Boolean = false, one: String = "off", floating: Boolean = false) =
-            SizeAdjust.widthHandle(mode, split, one, floating)
+        fun h(mode: SplitGeometry.Mode, split: Boolean = false, one: String = "off", floating: Boolean = false,
+              main: Boolean = false, qwertySymbol: Boolean = false) =
+            SizeAdjust.widthHandle(mode, split, one, floating, main, qwertySymbol)
         // 分割有効時のフリック/QWERTYは中央幅
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.FLICK, split = true))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true))
@@ -85,6 +86,12 @@ class SizeAdjustTest {
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.NUMSYMBOL))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true, one = "right"))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY, one = "right"))
+        // メイン画面ではQWERTYも片手幅、カバー画面の設定オフ?123記号配列は全幅 (分割時は中央幅)、メイン画面では片手幅
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.QWERTY, one = "right", main = true))
+        assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true, main = true))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.NUMSYMBOL, one = "right", qwertySymbol = true))
+        assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.NUMSYMBOL, split = true, one = "left", qwertySymbol = true))
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.NUMSYMBOL, one = "right", main = true, qwertySymbol = true))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.SYMBOL, one = "left"))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.EMOJI, split = true, one = "left"))
         // フローティング中はフローティング幅 (モードによらず調整可)
@@ -124,8 +131,8 @@ class SizeAdjustTest {
         assertEquals(130, SizeAdjust.dragValue(100, 200f, 2f, 80, 130))
         assertEquals(80, SizeAdjust.dragValue(100, -200f, 2f, 80, 130))
         assertEquals(100, SizeAdjust.dragValue(100, 0f, 2f, 80, 130))
-        // ギャップ10〜50 (上限50%は和之さん指示 2026-12-29)・幅60〜100
-        assertEquals(50, SizeAdjust.dragValue(20, 400f, 4f, Settings.GAP_MIN, Settings.GAP_MAX))
+        // ギャップ10〜70 (上限70%は和之さん指示 2026-12-29)・幅60〜100
+        assertEquals(70, SizeAdjust.dragValue(20, 400f, 4f, Settings.GAP_MIN, Settings.GAP_MAX))
         assertEquals(35, SizeAdjust.dragValue(20, 60f, 4f, Settings.GAP_MIN, Settings.GAP_MAX))
         assertEquals(60, SizeAdjust.dragValue(100, -400f, 4f, 60, 100))
     }

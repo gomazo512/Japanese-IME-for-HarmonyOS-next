@@ -208,6 +208,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         oneHandWidthPercent(), floatWidthPercent(),
         settings.flickThresholdDp, settings.longPressMs, settings.candidateRows, settings.candidateTextSp, settings.candidateRowDp,
         settings.turnFlick, settings.trimFlick, settings.turnNumbers,
+        settings.theme, settings.keyFrame, JpFont.cacheKey(this),
     ).joinToString("/")
 
     /** いま出している画面の種類 (実効幅の判定用) */
@@ -332,7 +333,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             resources.displayMetrics.widthPixels,
         )
         viewSig = sig()
-        theme = if (settings.isDark(this)) tables.DARK_THEME else tables.LIGHT_THEME
+        theme = Themes.colors(settings.theme, tables, settings.isDark(this))
+        // キーの枠オフ: キーボード配列と記号パレットだけ塗りを地の色にし、候補帯・メニュー等はそのまま
+        val kbTheme = if (settings.keyFrame) theme else Themes.frameless(theme)
         val floating = settings.floating
         val side = if (floating) "off" else settings.oneHanded
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -342,7 +345,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val kbH = rowH * 4 + 8 * dp
 
         val kb = KeyboardView(this, input, tables, ::tick, ::special).also {
-            it.theme = theme
+            it.theme = kbTheme
             it.hints = settings.flickHints
             it.guide = settings.flickGuide
             it.guideAbove = settings.flickGuideAbove
@@ -353,9 +356,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             it.trimFlick = settings.trimFlick
             it.turnNumbers = settings.turnNumbers
         }
-        val qw = QwertyKeyboardView(this, input, tables, ::tick, ::special).also { it.theme = theme; it.totalH = kbH; it.glide = settings.glideEnabled; it.longMs = settings.longPressMs.toLong() }
-        val gd = GodanKeyboardView(this, input, tables, ::tick, ::special).also { it.theme = theme; it.totalH = kbH; it.mirror = settings.godanMirror; it.longMs = settings.longPressMs.toLong() }
-        val pal = PaletteView(this, input, tables, recent, ::tick).also { it.theme = theme; it.totalH = kbH }
+        val qw = QwertyKeyboardView(this, input, tables, ::tick, ::special).also { it.theme = kbTheme; it.totalH = kbH; it.glide = settings.glideEnabled; it.longMs = settings.longPressMs.toLong() }
+        val gd = GodanKeyboardView(this, input, tables, ::tick, ::special).also { it.theme = kbTheme; it.totalH = kbH; it.mirror = settings.godanMirror; it.longMs = settings.longPressMs.toLong() }
+        val pal = PaletteView(this, input, tables, recent, ::tick).also { it.theme = kbTheme; it.totalH = kbH }
         val mv = MenuView(this, this, ::tick).also { it.theme = theme; it.totalH = kbH }
         val tp = TemplatePanelView(this, this, ::tick).also { it.theme = theme; it.totalH = kbH }
         val vp = VoicePanel(this, ::tick).also { it.host = this; it.theme = theme; it.totalH = kbH; it.visibility = View.GONE; it.learn = voiceLearn }
@@ -979,7 +982,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         settings.splitKeyboard, resources.configuration.screenWidthDp, settings.oneHanded, settings.floating, settings.splitMinWidthDp,
         settings.oneHandExcludeQwertyNumSymbol, settings.tabletExcludeQwertyNumSymbol,
     )
-    override val themeLabel get() = listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
+    override val themeLabel get() = Themes.shortLabel(settings.theme)
     override val clipHistory: List<ClipStore.Clip> get() = clipStore.list()
 
     private fun rebuild() {
@@ -1186,7 +1189,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     }
 
     override fun cycleTheme() {
-        settings.theme = (settings.theme + 1) % 3
+        settings.theme = (settings.theme + 1) % Themes.COUNT   // プリセットも含めて回す
         setInputView(onCreateInputView())   // メニューを開いたまま色だけ変える
     }
 

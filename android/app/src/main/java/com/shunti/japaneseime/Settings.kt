@@ -33,10 +33,25 @@ class Settings(context: Context) {
         get() = p.getInt("hapticStrength", 0)
         set(v) = p.edit().putInt("hapticStrength", v).apply()
 
-    /** 0 端末に合わせる, 1 ライト, 2 ダーク */
+    /** テーマ: 0 端末に合わせる, 1 ライト, 2 ダーク, 3 以降はプリセット (Themes.DEFS の順) */
     var theme: Int
-        get() = p.getInt("theme", 0)
-        set(v) = p.edit().putInt("theme", v).apply()
+        get() = Themes.clamp(p.getInt("theme", 0))
+        set(v) = p.edit().putInt("theme", Themes.clamp(v)).apply()
+
+    /** キーボードと候補のフォント: 0 標準 (同梱 BIZ UDP), 1 明朝・セリフ, 2 等幅, 3 ファイルから選んだもの */
+    var fontChoice: Int
+        get() = p.getInt("fontChoice", 0).coerceIn(0, 3)
+        set(v) = p.edit().putInt("fontChoice", v.coerceIn(0, 3)).apply()
+
+    /** ファイルから選んだフォントの表示名 (実体は filesDir/custom_font.bin へ写して保存) */
+    var customFontName: String
+        get() = p.getString("customFontName", "") ?: ""
+        set(v) = p.edit().putString("customFontName", v).apply()
+
+    /** キーの枠 (既定オン): オフにすると通常キー・機能キーの背景を地の色にし、文字だけ見せる */
+    var keyFrame: Boolean
+        get() = p.getBoolean("keyFrame", true)
+        set(v) = p.edit().putBoolean("keyFrame", v).apply()
 
     /** キーボードの高さ (100 = 標準)。画面×向き別に記憶し、向き別値が無ければ従来の画面別値→共通値へフォールバック */
     fun heightPercentFor(profile: SizeAdjust.Profile): Int =
@@ -317,6 +332,8 @@ class Settings(context: Context) {
     fun isDark(context: Context): Boolean = when (theme) {
         1 -> false
         2 -> true
+        // プリセットは明暗が決まっている (さくら・抹茶・ラベンダーは明、ミッドナイト・Dracula は暗)
+        in 3 until Themes.COUNT -> Themes.presetDark(theme) ?: false
         else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     }
 

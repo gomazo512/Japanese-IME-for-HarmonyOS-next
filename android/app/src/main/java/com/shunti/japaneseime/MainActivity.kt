@@ -282,7 +282,66 @@ class MainActivity : Activity() {
         setEnabledRecursive(strength, settings.haptic); strength.alpha = if (settings.haptic) 1f else 0.4f
         addRow(text("端末の「タッチ時の振動」の設定に関係なく鳴ります。", 12f, secondary = true))
 
-        section("見た目", "見") { "テーマ " + listOf("端末に合わせる", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)] }
+        // テーマとフォント (B案、Sweet IME 参考): ミニキーボードのプレビューでテーマを選び、
+        // フォントは見本文字付きで標準/明朝・セリフ/等幅/ファイル、加えてキーの枠オン/オフ
+        section("テーマとフォント", "色") {
+            Themes.label(settings.theme) + "・" + fontLabel()
+        }
+        addRow(accentLabel("キーボードと候補のフォント"))
+        val fontSample = text("あいうえお　日本語　Aa 123", 20f).apply {
+            typeface = JpFont.get(this@MainActivity)   // 見本だけ設定どおりのフォントで描く
+        }
+        addRow(fontSample, lp(top = 6))
+        java.io.File(filesDir, "custom_font.tmp").delete()   // 取り込み中断の残骸掃除
+        val customExists = JpFont.customFile(this).isFile
+        addRow(radios(
+            listOf("標準", "明朝・セリフ", "等幅", if (customExists) "カスタム" else "ファイルから選ぶ"),
+            settings.fontChoice,
+        ) { pick ->
+            if (pick == 3 && !JpFont.customFile(this).isFile) {
+                // まだファイルが無いときは選択にせず、ファイル選択を開く (取り込めたら選び直す)
+                startActivityForResult(
+                    Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+                    REQ_FONT,
+                )
+            } else {
+                settings.fontChoice = pick
+                fontSample.typeface = JpFont.get(this)
+            }
+        }, lp(top = 4))
+        addRow(filledButton("フォントファイルを選ぶ (TTF・OTF)") {
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+                REQ_FONT,
+            )
+        }, lp(top = 10))
+        if (customExists) {
+            addRow(text("選択中ファイル: " + settings.customFontName.ifEmpty { "(名前なし)" } +
+                "。アプリ内へ写して保存するので、元のファイルを消しても使えます。足りない字は同梱フォントで補います" + if (android.os.Build.VERSION.SDK_INT >= 29) "。" else " (Android 10以降)。", 12f, secondary = true))
+            addRow(button("カスタムフォントを消す") {
+                AlertDialog.Builder(this)
+                    .setTitle("カスタムフォントを消す")
+                    .setMessage("取り込んだフォントを消して、標準フォントに戻しますか？")
+                    .setPositiveButton("消す") { _, _ ->
+                        JpFont.customFile(this).delete()
+                        settings.customFontName = ""
+                        if (settings.fontChoice == 3) settings.fontChoice = 0
+                        recreate()
+                    }
+                    .setNegativeButton("やめる", null)
+                    .show()
+            })
+        } else {
+            addRow(text("明朝・セリフと等幅は端末内蔵の書体を使います (日本語の字形は端末により変わります)。ファイルはアプリ内へ写して保存し、足りない字は同梱フォントで補います" + if (android.os.Build.VERSION.SDK_INT >= 29) "。" else " (Android 10以降)。", 12f, secondary = true))
+        }
+        addRow(accentLabel("テーマ"), lp(top = 20))
+        addRow(themePreviewGrid(), lp(top = 8))
+        addRow(text("テーマはキーボードと候補帯の色です。設定画面自体の色は端末のナイトモードに合わせます。キーボードの ⚙ メニューのテーマでも順に切り替えられます。", 12f, secondary = true))
+        addRow(accentLabel("キー"), lp(top = 20))
+        addRow(switch("キーの枠", settings.keyFrame) { settings.keyFrame = it }, lp(top = 4))
+        addRow(text("キーの背景を表示します。オフにすると、押したキーと改行などの強調キーのほかは文字だけを表示します。", 12f, secondary = true))
+
+        section("見た目", "見") { "サイズ・分割・片手・候補バー" }
         // 高さ・幅・位置・分割ギャップはカバー/メイン×縦向き/横向き別に記憶する。ここでは開いている画面と向きの値を編集する
         val profile = SizeAdjust.profile(
             resources.configuration.smallestScreenWidthDp, resources.configuration.screenWidthDp,
@@ -293,8 +352,6 @@ class MainActivity : Activity() {
         val gapProfile = if (profile.screen == SizeAdjust.ScreenClass.MAIN) profile
             else SizeAdjust.Profile(SizeAdjust.ScreenClass.MAIN, SizeAdjust.OrientationClass.PORTRAIT)
         addRow(text("キーボードの高さ・幅・位置は、カバー画面とメイン画面、それぞれ縦向きと横向きで別々に覚えます。いまは${SizeAdjust.profileLabel(profile)}の値を編集しています。", 12f, secondary = true))
-        addRow(text("テーマ", 14f, secondary = true))
-        addRow(radios(listOf("端末に合わせる", "ライト", "ダーク"), settings.theme) { settings.theme = it })
         val hLabel = text("", 14f, secondary = true)
         fun showH(v: Int) { hLabel.text = "キーボードの高さ$scLabel  $v%" }
         showH(settings.heightPercentFor(profile))
@@ -760,7 +817,11 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
-        if (resultCode != RESULT_OK || uri == null) return
+        if (resultCode != RESULT_OK || uri == null) {
+            // フォント選択をやめたときは、チップの選択表示を設定どおりに戻す
+            if (requestCode == REQ_FONT) recreate()
+            return
+        }
         val out = dictIoResult
         when (requestCode) {
             REQ_DICT_IMPORT -> {
@@ -778,6 +839,7 @@ class MainActivity : Activity() {
                 }
                 refreshDict()
             }
+            REQ_FONT -> importFont(uri)
             REQ_DICT_EXPORT -> {
                 val dict = UserDict.get(this)
                 val ok = runCatching {
@@ -943,6 +1005,172 @@ class MainActivity : Activity() {
             .show()
     }
 
+
+    private fun fontLabel() = when (settings.fontChoice) {
+        1 -> "明朝・セリフ"
+        2 -> "等幅"
+        3 -> "カスタム"
+        else -> "標準"
+    }
+
+    private var fontImporting = false
+
+    /**
+     * フォントファイルの取り込み: 上限まで読み、フォントとして読めることを確かめてから
+     * アプリ内 (filesDir/custom_font.bin) へ写す。読めない・大きすぎるものは取り込まない。
+     * 提供元が遅い場合に画面が固まらないよう、コピーと検証はバックグラウンドで行う。
+     */
+    private fun importFont(uri: Uri) {
+        if (fontImporting) return
+        fontImporting = true
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: ""
+        android.widget.Toast.makeText(this, "フォントを取り込んでいます…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val tmp = java.io.File(filesDir, "custom_font.tmp")
+            val copied = runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > JpFont.CUSTOM_MAX_BYTES) return@runCatching false
+                            out.write(buf, 0, n)
+                        }
+                        true
+                    }
+                } ?: false
+            }.getOrDefault(false)
+            val valid = copied && JpFont.isValidFontFile(tmp)
+            // 置き換えは rename のみ (使用中のフォントファイルを切り詰めない)。失敗したら取り込まない
+            val dest = JpFont.customFile(this)
+            val moved = valid && runCatching {
+                if (dest.exists()) dest.delete()
+                tmp.renameTo(dest)
+            }.getOrDefault(false)
+            if (!moved) tmp.delete()
+            runOnUiThread {
+                fontImporting = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (moved) {
+                    settings.customFontName = name
+                    settings.fontChoice = 3
+                    android.widget.Toast.makeText(this, "フォントを取り込みました。キーボードを次に表示したときに反映されます", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    android.widget.Toast.makeText(
+                        this,
+                        if (copied && !valid) "フォントとして読めないファイルのため、取り込みませんでした"
+                        else "ファイルを読めないか、大きすぎるため取り込みませんでした",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+                recreate()   // 見本文字と選択表示を作り直す (開いていたページは復元される)
+            }
+        }.start()
+    }
+
+    /** テーマのプレビュー一覧: ミニキーボードを2列に並べ、選んでいるものに ✓ と枠を付ける */
+    private fun themePreviewGrid(): View {
+        val tables = Tables.load(assets)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val cells = ArrayList<Pair<ThemePreviewView, TextView>>()
+        fun refresh() {
+            for ((i, cell) in cells.withIndex()) {
+                val on = i == settings.theme
+                cell.first.isChosen = on
+                cell.first.invalidate()
+                cell.second.text = (if (on) "✓ " else "") + Themes.label(i)
+                cell.second.setTextColor(if (on) accentColor() else themeColor(android.R.attr.textColorPrimary))
+                cell.second.typeface = if (on) Typeface.create(JpFont.standard(this), Typeface.BOLD) else JpFont.standard(this)
+                cell.first.contentDescription = "テーマ " + Themes.label(i) + if (on) "、選択中" else "、未選択"
+                if (android.os.Build.VERSION.SDK_INT >= 30)
+                    cell.first.stateDescription = if (on) "選択中" else "未選択"
+            }
+        }
+        var row: LinearLayout? = null
+        for (i in 0 until Themes.COUNT) {
+            if (i % 2 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                box.addView(row, if (i == 0) lp() else lp(top = 12))
+            }
+            val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val preview = ThemePreviewView(this).apply {
+                colors = Themes.colors(i, tables, isDark())
+                isClickable = true
+                asRadio()
+                setOnClickListener {
+                    settings.theme = i
+                    refresh()
+                    refreshSummaries()
+                }
+            }
+            val label = text(Themes.label(i), 15f).apply {
+                gravity = Gravity.CENTER
+                isClickable = true
+                setOnClickListener { preview.performClick() }
+            }
+            cell.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(72)))
+            cell.addView(label, lp(top = 4))
+            cells.add(preview to label)
+            row!!.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i % 2 == 1) leftMargin = px(12)
+            })
+        }
+        refresh()
+        return box
+    }
+
+    /** ミニキーボードの見本: 地・通常キー・機能キー・強調キーの色だけを描く */
+    private inner class ThemePreviewView(context: android.content.Context) : View(context) {
+        var colors: Map<String, Int> = emptyMap()
+        var isChosen: Boolean = false
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            if (colors.isEmpty()) return
+            val inset = px(2).toFloat()
+            val w = width - inset * 2
+            val h = height - inset * 2
+            paint.color = colors.getValue("panelBg")
+            canvas.drawRoundRect(inset, inset, inset + w, inset + h, px(14).toFloat(), px(14).toFloat(), paint)
+            val pad = px(8).toFloat()
+            val gap = px(4).toFloat()
+            val keyW = (w - pad * 2 - gap * 4) / 5
+            val keyH = (h - pad * 2 - gap * 2) / 3
+            for (r in 0..1) for (col in 0..4) {
+                val x = inset + pad + col * (keyW + gap)
+                val y = inset + pad + r * (keyH + gap)
+                paint.color = colors.getValue("keyBg")
+                canvas.drawRoundRect(x, y, x + keyW, y + keyH, px(6).toFloat(), px(6).toFloat(), paint)
+                paint.color = colors.getValue("textSecondary")
+                canvas.drawCircle(x + keyW / 2, y + keyH / 2, px(2).toFloat(), paint)
+            }
+            // 下段: 機能キー・空白・強調キー (改行)
+            val y = inset + pad + 2 * (keyH + gap)
+            val widths = floatArrayOf(keyW * 1.6f + gap, keyW * 1.6f + gap, 0f)
+            widths[2] = w - pad * 2 - widths[0] - widths[1] - gap * 2
+            var x = inset + pad
+            for ((j, kw) in widths.withIndex()) {
+                paint.color = colors.getValue(when (j) { 0 -> "specialBg"; 1 -> "keyBg"; else -> "accent" })
+                canvas.drawRoundRect(x, y, x + kw, y + keyH, px(6).toFloat(), px(6).toFloat(), paint)
+                x += kw + gap
+            }
+            if (isChosen) {
+                paint.style = android.graphics.Paint.Style.STROKE
+                paint.strokeWidth = px(2).toFloat()
+                paint.color = accentColor()
+                canvas.drawRoundRect(inset, inset, inset + w, inset + h, px(14).toFloat(), px(14).toFloat(), paint)
+                paint.style = android.graphics.Paint.Style.FILL
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 部品
     private fun lp(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = px(top)
@@ -1102,7 +1330,7 @@ class MainActivity : Activity() {
     /** 横に並べるボタン (幅を等分) */
     private fun flatButton(label: String, danger: Boolean = false, onClick: () -> Unit) = Button(this).apply {
         text = label
-        typeface = JpFont.get(context)
+        typeface = JpFont.standard(context)
         isAllCaps = false
         val fg = if (danger) (if (isDark()) 0xFFFF8A80.toInt() else 0xFFB3261E.toInt()) else accentColor()
         setTextColor(fg)
@@ -1115,7 +1343,7 @@ class MainActivity : Activity() {
     /** 主のボタン: 強調色で塗る */
     private fun filledButton(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        typeface = Typeface.create(JpFont.get(context), Typeface.BOLD)
+        typeface = Typeface.create(JpFont.standard(context), Typeface.BOLD)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         gravity = Gravity.CENTER
         setPadding(0, px(14), 0, px(14))
@@ -1181,11 +1409,11 @@ class MainActivity : Activity() {
         if (on) {
             tv.background = rounded(accent, 20)
             tv.setTextColor(onColor(accent))
-            tv.typeface = Typeface.create(JpFont.get(tv.context), Typeface.BOLD)
+            tv.typeface = Typeface.create(JpFont.standard(tv.context), Typeface.BOLD)
         } else {
             tv.background = rounded(tileColor(), 20)
             tv.setTextColor(themeColor(android.R.attr.textColorPrimary))
-            tv.typeface = JpFont.get(tv.context)
+            tv.typeface = JpFont.standard(tv.context)
         }
         if (android.os.Build.VERSION.SDK_INT >= 30) tv.stateDescription = if (on) "選択中" else "未選択"
     }
@@ -1210,7 +1438,7 @@ class MainActivity : Activity() {
     private fun text(s: String, sp: Float, bold: Boolean = false, secondary: Boolean = false) = TextView(this).apply {
         text = s
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-        typeface = if (bold) Typeface.create(JpFont.get(context), Typeface.BOLD) else JpFont.get(context)
+        typeface = if (bold) Typeface.create(JpFont.standard(context), Typeface.BOLD) else JpFont.standard(context)
         // 見出し・本文はテーマのはっきりした文字色、補足は薄い文字色
         val attr = obtainStyledAttributes(intArrayOf(if (secondary) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary))
         attr.getColorStateList(0)?.let { setTextColor(it) }
@@ -1222,7 +1450,7 @@ class MainActivity : Activity() {
     /** 通常のボタン: 薄い地のピル型 */
     private fun button(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        typeface = Typeface.create(JpFont.get(context), Typeface.BOLD)
+        typeface = Typeface.create(JpFont.standard(context), Typeface.BOLD)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         gravity = Gravity.CENTER
         minimumHeight = px(52)
@@ -1238,7 +1466,7 @@ class MainActivity : Activity() {
 
     /** 入力欄: 薄い地・角丸 */
     private fun editText() = EditText(this).apply {
-        typeface = JpFont.get(context)
+        typeface = JpFont.standard(context)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         setPadding(px(16), px(13), px(16), px(13))
         background = rounded(tileColor(), 16)
@@ -1258,7 +1486,7 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun switch(label: String, on: Boolean, onChange: (Boolean) -> Unit) = Switch(this).apply {
         text = label
-        typeface = JpFont.get(context)
+        typeface = JpFont.standard(context)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         isChecked = on
         minimumHeight = px(52)
@@ -1315,5 +1543,6 @@ class MainActivity : Activity() {
         private const val REQ_DICT_IMPORT = 42
         private const val REQ_DICT_EXPORT = 43
         private const val REQ_SCREENSHOT = 44
+        private const val REQ_FONT = 45
     }
 }

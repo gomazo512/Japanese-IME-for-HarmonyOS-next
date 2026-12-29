@@ -53,6 +53,8 @@ class KeyboardView(
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
     private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
+    private val sidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = JpFont.get(context) }
     private val rect = RectF()
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
@@ -82,7 +84,9 @@ class KeyboardView(
         small.color = theme.getValue("textPrimary")
         big.textSize = 22 * dp
         small.textSize = 13 * dp
-        hint.textSize = 10 * dp
+        hint.textSize = FlickHintTextSize.px(dp, 1f)
+        sidePaint.textSize = FlickHintTextSize.sidePx(dp, 1f)
+        arrowPaint.textSize = FlickHintTextSize.arrowPx(dp, 1f)
     }
 
     private fun grid(): List<List<Tables.FlickKey>> = when {
@@ -166,7 +170,9 @@ class KeyboardView(
         val k = fitScale(w - 6 * dp, rowH - 6 * dp, 66 * dp, 61 * dp)   // 基準は幅 360dp・高さ 100% のキー
         big.textSize = 22 * dp * k
         small.textSize = 13 * dp * k
-        hint.textSize = 10 * dp * k
+        hint.textSize = FlickHintTextSize.px(dp, k, w - 6 * dp, rowH - 6 * dp)
+        sidePaint.textSize = FlickHintTextSize.sidePx(dp, k, w - 6 * dp, rowH - 6 * dp)
+        arrowPaint.textSize = FlickHintTextSize.arrowPx(dp, k, w - 6 * dp, rowH - 6 * dp)
         for (r in 0 until 4) for (c in 0 until colCount()) {
             val left = width * SplitGeometry.flickColumnLeft(c, split, gapPercent, leftNum)
             rect.set(left + 3 * dp, 4 * dp + r * rowH + 3 * dp, left + w - 3 * dp, 4 * dp + (r + 1) * rowH - 3 * dp)
@@ -188,7 +194,12 @@ class KeyboardView(
             val cy = rect.centerY()
             if (key == null) {
                 val s = sideLabel(r, c)
-                val p = if (s.length > 1 && s != "◀" && s != "▶") small else big
+                // 機能キー表示 (あA1・改行・取消・空白) と矢印 (◀▶↔) は少し大きく (2026-12-29)
+                val p = when {
+                    s == "◀" || s == "▶" || s == "↔" -> arrowPaint
+                    s.length > 1 -> sidePaint
+                    else -> big
+                }
                 p.color = theme.getValue(if (c == colCount() - 1 && r == 3) "onAccent" else "textPrimary")
                 canvas.drawText(s, cx, cy - (p.descent() + p.ascent()) / 2, p)
                 continue
@@ -200,7 +211,11 @@ class KeyboardView(
                 active && turn != null -> turn!!.node.label
                 else -> keyText(key, if (active) flickDir else 0)
             }
-            val p = if (center.length > 1) small else big
+            val p = when {
+                center == "↔" -> arrowPaint
+                center.length > 1 -> small
+                else -> big
+            }
             p.color = theme.getValue("textPrimary")
             canvas.drawText(center, cx, cy - (p.descent() + p.ascent()) / 2, p)
             // ターン中: 子の角マーク (゛゜小・う・数字) を角／辺に出す。ヒント設定がオフでも出す
@@ -691,10 +706,12 @@ class KeyboardView(
 /**
  * キーの字の縮め方。字の大きさは幅 360dp の画面の標準の高さで合わせてある。フローティング (幅 72%・高さ 85%) や
  * 幅の狭い画面・低くした設定でキーが小さくなると、字の大きさが同じままなので上下左右のヒントが真ん中の字に埋もれた
- * (ユーザー 2026-11-26)。キーが基準より小さいときだけ、小さい方の比で字とヒントの位置を縮める (大きくはしない)
+ * (ユーザー 2026-11-26)。キーが基準より小さいときだけ、小さい方の比で字とヒントの位置を縮める (大きくはしない)。
+ * 下限は 0.30: 幅 30% の片手 (カバー画面でキー幅約 16dp) でも中央の字・補助文字・キー境界が
+ * 被らない下限 (2026-12-29。従来の 0.55 では補助文字が中央の字と境界に被っていた)
  */
 internal fun fitScale(keyW: Float, keyH: Float, refW: Float, refH: Float): Float =
-    minOf(1f, keyW / refW, keyH / refH).coerceAtLeast(0.55f)
+    minOf(1f, keyW / refW, keyH / refH).coerceAtLeast(0.30f)
 
 /**
  * ガイドのセル描画: 選択はアクセント塗りつぶし、他は通常キー色＋枠線。印は丸。

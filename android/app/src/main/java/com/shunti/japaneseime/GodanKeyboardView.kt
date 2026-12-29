@@ -103,7 +103,7 @@ class GodanKeyboardView(
         val w = colW()
         val rh = rowH()
         val fit = fitScale(w - 6 * dp, rh - 6 * dp, 66 * dp, 48 * dp)   // 基準は幅 360dp・高さ 100% のキー (KeyboardView の fitScale)
-        hint.textSize = 10 * dp * fit
+        hint.textSize = FlickHintTextSize.px(dp, fit, w - 6 * dp, rh - 6 * dp)
         for ((c, col) in cols.withIndex()) {
             var r = 0
             for (key in col) {

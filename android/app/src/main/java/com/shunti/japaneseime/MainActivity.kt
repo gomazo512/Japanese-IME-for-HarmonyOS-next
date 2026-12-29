@@ -224,7 +224,7 @@ class MainActivity : Activity() {
         addRow(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         addRow(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
         addRow(switch("?123キーを数字パッドにする", settings.numSymbolSpecial) { settings.numSymbolSpecial = it }, lp(top = 8))
-        addRow(text("オンのときは、QWERTYの?123キーで数字パッド (数字・記号の配列) が出ます。オフのときは、QWERTYの枠のまま英文字部分が記号キーに替わった配列が出ます (qwer は入力できません)。どちらの配列も、片手モードとタブレットモードでの幅は下の除外設定で決まります。あAキーで回る数字段と数値欄では、オフでも従来どおり数字が出ます。", 12f, secondary = true))
+        addRow(text("オンのときは、QWERTYの?123キーで数字パッド (数字・記号の配列) が出ます。オフのときは、QWERTYの枠のまま英文字部分が記号キーに替わった配列が出ます (qwer は入力できません)。どちらの配列も、片手モードと分割キーボードでの幅は下の除外設定で決まります。あAキーで回る数字段と数値欄では、オフでも従来どおり数字が出ます。", 12f, secondary = true))
         // フリック感度: 右ほど敏感 (判定距離が短い)。保存値は判定距離dp
         val flickLabel = text("", 14f, secondary = true)
         fun showFlick(dp: Int) { flickLabel.text = "フリック感度  ${dp}dp${if (dp == SmallSettings.FLICK_DEFAULT) " (標準)" else ""}" }
@@ -326,7 +326,7 @@ class MainActivity : Activity() {
         })
         addRow(slider("片手モードの幅$scLabel", "%", Settings.ONE_HAND_WIDTH_MIN, 100, 5, settings.oneHandWidthPercentFor(profile)) { settings.setOneHandWidthPercent(profile, it) }, lp(top = 8))
         addRow(switch("片手モードでQWERTYキー及び?123キーは除外する", settings.oneHandExcludeQwertyNumSymbol) { settings.oneHandExcludeQwertyNumSymbol = it }, lp(top = 8))
-        addRow(text("既定はオフで、オフのときはQWERTYと?123の配列も片手モードに寄ります。オンにすると、片手モードの間も幅100%になります (タブレットモードの除外がオフで分割条件を満たせば、その中で分割します)。", 12f, secondary = true))
+        addRow(text("既定はオフで、オフのときはQWERTYと?123の配列も片手モードに寄ります。オンにすると、片手モードの間も幅100%になります (分割キーボードの除外がオフで分割条件を満たせば、その中で分割します)。", 12f, secondary = true))
         addRow(switch("フローティング (画面の上の好きな所に小さく出す)", settings.floating) { settings.floating = it }, lp(top = 8))
         addRow(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(profile)) { settings.setFloatWidthPercent(profile, it) }, lp(top = 8))
         addRow(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
@@ -335,9 +335,9 @@ class MainActivity : Activity() {
             SplitGeometry.SPLIT_MIN_WIDTH_MIN, SplitGeometry.SPLIT_MIN_WIDTH_MAX, 10, settings.splitMinWidthDp) {
             settings.splitMinWidthDp = it
         }, lp(top = 8))
-        addRow(switch("タブレットモードでQWERTYキー及び?123キーは除外する", settings.tabletExcludeQwertyNumSymbol) { settings.tabletExcludeQwertyNumSymbol = it }, lp(top = 8))
-        addRow(text("タブレットモードは分割キーボードのことです。既定はオフで、オフのときはQWERTYと?123の配列も左右に分かれます。オンにすると、分割せず幅100%になります。片手モードの間は片手側の除外設定が優先します。", 12f, secondary = true))
-        addRow(text("分割が有効になる画面幅の既定は600dpです。画面幅がこの値を超えると、フリック等を左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間は、片手の除外がオンでタブレットの除外がオフのQWERTY・?123を除き、分割は効きません。記号・絵文字の一覧は片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の除外だけがオンの間は「分割 (QWERTY・?123のみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (短辺600dp) は、この設定では変わりません。", 12f, secondary = true))
+        addRow(switch("分割キーボードでQWERTYキー及び?123キーは除外する", settings.tabletExcludeQwertyNumSymbol) { settings.tabletExcludeQwertyNumSymbol = it }, lp(top = 8))
+        addRow(text("既定はオフで、オフのときはQWERTYと?123の配列も左右に分かれます。オンにすると、分割せず幅100%になります。片手モードの間は片手側の除外設定が優先します。", 12f, secondary = true))
+        addRow(text("分割が有効になる画面幅の既定は600dpです。画面幅がこの値を超えると、フリック等を左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間は、片手の除外がオンで分割キーボードの除外がオフのQWERTY・?123を除き、分割は効きません。記号・絵文字の一覧は片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の除外だけがオンの間は「分割 (QWERTY・?123のみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (短辺600dp) は、この設定では変わりません。", 12f, secondary = true))
         addRow(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
         addRow(switch("フリックガイドを出す", settings.flickGuide) { settings.flickGuide = it }, lp(top = 8))
         addRow(text("フリックのキーを押している間、上下左右の字を十字ガイドで大きく出し、今選んでいる字を色で示します。ターンフリック中は現在の選択と、曲げる先の印に追従します。", 12f, secondary = true))
@@ -466,7 +466,7 @@ class MainActivity : Activity() {
         addRow(suppList)
         refreshSuppressed()
 
-        section("学習", "学") { "AI学習 " + if (settings.aiLearn) "オン" else "オフ" }
+        section("学習・クリップボード", "学") { "AI学習 " + if (settings.aiLearn) "オン" else "オフ" }
         addRow(text("選んだ候補を覚えて、次から前に出します。覚えた中身はこの端末の中だけに保存します。", 14f, secondary = true))
         addRow(switch("AI学習 (確定した文から、この端末の中で変換を育てます)", settings.aiLearn) { settings.aiLearn = it }, lp(top = 4))
         addRow(text("最初はオフです。次にキーボードを開いたときから変わります。", 12f, secondary = true))

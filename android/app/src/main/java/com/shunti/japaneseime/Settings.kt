@@ -214,13 +214,13 @@ class Settings(context: Context) {
 
     /** 片手モードでQWERTYキー及び?123キーは除外する (既定オフ。和之さん指示 2026-12-29)。
      *  オフのときはQWERTY・?123配列も片手モードに寄せ、オンのときは幅100%にする
-     *  (タブレットモードの除外がオフで分割条件を満たせば、その全幅の中で分割する) */
+     *  (分割キーボードの除外がオフで分割条件を満たせば、その全幅の中で分割する) */
     var oneHandExcludeQwertyNumSymbol: Boolean
         get() = p.getBoolean("oneHandExcludeQwertyNumSymbol", false)
         set(v) = p.edit().putBoolean("oneHandExcludeQwertyNumSymbol", v).apply()
 
-    /** タブレットモードでQWERTYキー及び?123キーは除外する (既定オフ。和之さん指示 2026-12-29)。
-     *  タブレットモードは分割キーボードのこと。オフのときはQWERTY・?123配列も分割し、
+    /** 分割キーボードでQWERTYキー及び?123キーは除外する (既定オフ。和之さん指示 2026-12-29)。
+     *  オフのときはQWERTY・?123配列も分割し、
      *  オンのときは分割せず幅100%にする。片手モード中は片手側の設定が優先する */
     var tabletExcludeQwertyNumSymbol: Boolean
         get() = p.getBoolean("tabletExcludeQwertyNumSymbol", false)
@@ -231,7 +231,7 @@ class Settings(context: Context) {
         get() = p.getBoolean("splitKeyboard", true)
         set(v) = p.edit().putBoolean("splitKeyboard", v).apply()
 
-    /** 分割 (タブレットモード) が有効になる画面幅のしきい値 (dp、300〜1000、既定600)。これを超えたら分割。
+    /** 分割キーボードが有効になる画面幅のしきい値 (dp、300〜1000、既定600)。これを超えたら分割。
      *  画面×向き別記憶のカバー/メイン境界 (短辺600dp) は変わらない */
     var splitMinWidthDp: Int
         get() = SplitGeometry.clampSplitMinWidth(p.getInt("splitMinWidthDp", SplitGeometry.SPLIT_MIN_WIDTH_DP))

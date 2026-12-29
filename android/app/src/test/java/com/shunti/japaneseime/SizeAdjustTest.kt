@@ -95,7 +95,7 @@ class SizeAdjustTest {
             h(SplitGeometry.Mode.NUMSYMBOL, one = "right", oneHandExclude = true))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL,
             h(SplitGeometry.Mode.NUMSYMBOL, split = true, one = "left", oneHandExclude = true))
-        // タブレット除外オンのQWERTY・?123は分割しないため中央幅にしない (片手除外の有無によらず)
+        // 分割除外オンのQWERTY・?123は分割しないため中央幅にしない (片手除外の有無によらず)
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY, tabletExclude = true))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL,
             h(SplitGeometry.Mode.NUMSYMBOL, split = true, oneHandExclude = true, tabletExclude = true))

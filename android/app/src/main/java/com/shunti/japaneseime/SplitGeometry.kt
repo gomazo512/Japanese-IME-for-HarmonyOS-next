@@ -6,8 +6,8 @@ package com.shunti.japaneseime
  * 画面別記憶の画面クラス境界 (600dp) はしきい値と別で固定する (しきい値を変えても記憶が入れ替わらないため)。
  * 非分割かつ片手オフ (フローティング以外) は全モード100%固定。記号・絵文字は片手に対しても常に全幅。
  * QWERTY・?123 (NUMSYMBOL、数字パッドとQWERTY枠記号配列の両方) は、既定では片手モードに寄り、
- * タブレットモード (分割) では分割する。設定「片手モードでQWERTYキー及び?123キーは除外する」が
- * オンなら片手中も幅100%、設定「タブレットモードでQWERTYキー及び?123キーは除外する」がオンなら
+ * 分割キーボードでは分割する。設定「片手モードでQWERTYキー及び?123キーは除外する」が
+ * オンなら片手中も幅100%、設定「分割キーボードでQWERTYキー及び?123キーは除外する」がオンなら
  * 分割せず幅100%にする (どちらも既定オフ。和之さん指示 2026-12-29)。
  * 両方オンなら幅100%・非分割。片手除外だけオンで分割条件を満たせば、全幅の中で分割する。
  * フローティングは窓の移動・大きさ自体に意味があるため全モードで維持する。
@@ -62,7 +62,7 @@ object SplitGeometry {
     }
 
     /**
-     * モード込みの分割可否。タブレット除外設定 ([tabletExcludeQwertyNumSymbol]、既定オフ) が
+     * モード込みの分割可否。分割除外設定 ([tabletExcludeQwertyNumSymbol]、既定オフ) が
      * オンならQWERTY・?123は分割しない。片手除外で全幅のモードは片手中でも分割でき、
      * フローティング中はどのモードも分割しない。
      */
@@ -80,7 +80,7 @@ object SplitGeometry {
     /**
      * 分割タイルは設定値でなく実効状態を表示する。片手・フローティング・狭い画面では
      * 設定を保持したままオフ表示にし、片手と分割が両方オン表示にならないようにする。
-     * 片手除外がオンでタブレット除外がオフのときだけ、片手中もQWERTY・?123は分割される旨を
+     * 片手除外がオンで分割除外がオフのときだけ、片手中もQWERTY・?123は分割される旨を
      * ラベルに出す。タイルを押せば片手・フローティングを解除して分割を効かせ、狭い画面では設定の反転のみ。
      */
     fun menuSplitTile(splitKeyboard: Boolean, screenWidthDp: Int, oneHanded: String, floating: Boolean,
@@ -111,7 +111,7 @@ object SplitGeometry {
         if (floating) return EffectiveWidth(floatWidthPercent.coerceIn(Settings.WIDTH_MIN, 100), 50, false)
         if (fullWidthMode(mode, oneHandExcludeQwertyNumSymbol)) {
             // 片手設定は保持したまま全幅。かなフリックへ戻れば片手が復帰する。
-            // タブレット除外がオンなら分割せず、オフで分割条件を満たせば全幅の中で分割する
+            // 分割除外がオンなら分割せず、オフで分割条件を満たせば全幅の中で分割する
             val split = qwertyNumSymbolMode(mode) &&
                 splitEligibleForMode(mode, splitKeyboard, screenWidthDp, oneHanded, floating, splitMinWidthDp,
                     oneHandExcludeQwertyNumSymbol, tabletExcludeQwertyNumSymbol)
@@ -120,7 +120,7 @@ object SplitGeometry {
         if (oneHanded != "off") return EffectiveWidth(oneHandWidthPercent.coerceIn(Settings.ONE_HAND_WIDTH_MIN, 100), if (oneHanded == "left") 0 else 100, false)
         if (splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating, splitMinWidthDp)) {
             // 分割が効く画面では塊は全幅。左右に分けるのはフリック・⚙メニュー・定型文一覧と、
-            // タブレット除外がオフのQWERTY・?123 (GODAN・音声は全幅のまま)
+            // 分割除外がオフのQWERTY・?123 (GODAN・音声は全幅のまま)
             // 片手・フローティング中は上の分岐で塊ごと寄せ・窓内になるので、メニューもキーボードと同じ側に寄る
             val split = mode == Mode.FLICK || mode == Mode.MENU || mode == Mode.TEMPLATE ||
                 (qwertyNumSymbolMode(mode) && !tabletExcludeQwertyNumSymbol)

@@ -17,12 +17,16 @@ class LeftNumberStateTest {
         assertFalse(LeftNumberState.visible(true, true, true, false))   // kanaLayout QWERTY/GODAN
     }
 
-    @Test fun toggleAlsoWhileComposing() {
+    @Test fun toggleWhileComposingOnlyFromLeftNumber() {
         assertTrue(LeftNumberState.toggled(false, composing = false))
         assertFalse(LeftNumberState.toggled(true, composing = false))
-        // 未確定時も↔表示のまま反転できる
-        assertTrue(LeftNumberState.toggled(false, composing = true))
+        // 両側かな入力 (左数字OFF) の未確定時は従来どおり↔が゛に戻り押せない
+        assertFalse(LeftNumberState.toggled(false, composing = true))
+        // 分割の右かな・左数字キー (左数字ON) のときだけ未確定時も↔で反転できる
         assertFalse(LeftNumberState.toggled(true, composing = true))
+        assertFalse(LeftNumberState.canToggle(composing = true, leftNumberOn = false))
+        assertTrue(LeftNumberState.canToggle(composing = true, leftNumberOn = true))
+        assertTrue(LeftNumberState.canToggle(composing = false, leftNumberOn = false))
     }
 
     @Test fun kanaLayoutChangeResets() {

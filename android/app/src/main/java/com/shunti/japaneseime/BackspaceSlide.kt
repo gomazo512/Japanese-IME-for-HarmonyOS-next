@@ -19,6 +19,9 @@ import kotlin.math.abs
  *  - 上: 押している間、カーソル右側を1文字ずつ削除
  *  - もう一段上: カーソル右側を全削除
  *
+ * ⌫ が最上段で上2セルが窓の外へ出て見切れる配列では、上方向の2セルだけ
+ * 表示を下側へ開く (指の動きは上のまま。選択中のセルはアクセント色で追える)。
+ *
  * 削除の実体と取消記録は InputHandler 側。ここは判定・繰り返し・描画だけ。
  */
 object BackspaceSlide {
@@ -42,6 +45,19 @@ object BackspaceSlide {
         } else {
             if (up >= 1.5f) Zone.UP_ALL else Zone.UP_FORWARD
         }
+    }
+
+    /**
+     * 上方向の2セルを表示だけ下側へ開くか。
+     * 上2セルがこの View の中へ収まらず、下2セルなら収まる場合だけ反転する
+     * (フリック・GODAN の最上段 ⌫)。上に収まる配列 (QWERTY・記号パレット) は
+     * 指の向きどおり上へ出す。判定 [zone] は変えないので指は上へ滑らせる。
+     */
+    fun upCellsBelow(centerY: Float, keyH: Float, viewHeight: Float): Boolean {
+        if (keyH <= 0f || viewHeight <= 0f) return false
+        val fitsAbove = centerY - 2.5f * keyH >= 0f
+        val fitsBelow = centerY + 2.5f * keyH <= viewHeight
+        return !fitsAbove && fitsBelow
     }
 
     private val SENTENCE_END = setOf('。', '！', '？', '!', '?')
@@ -236,9 +252,11 @@ class BackspaceSlideController(
 
     /**
      * スライドキーの描画 (画像の形: ⌫ を中心に左2セル・上2セルの L 字)。
-     * 選択中のセルはアクセント色。はみ出しは親側でクリッピングを切ってある。
+     * 選択中のセルはアクセント色。はみ出しは親側でクリッピングを切ってあるが、
+     * IME 窓の外は描けないため、最上段では上2セルだけ下側へ開く
+     * ([BackspaceSlide.upCellsBelow])。近いセルが下1段目、遠いセルが下2段目。
      */
-    fun draw(canvas: Canvas, theme: Map<String, Int>, dp: Float, textPaint: Paint) {
+    fun draw(canvas: Canvas, theme: Map<String, Int>, dp: Float, textPaint: Paint, viewHeight: Float) {
         if (!isDown || !armed) return
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -247,12 +265,13 @@ class BackspaceSlideController(
             color = theme.getValue("textSecondary")
         }
         val rect = RectF()
+        val upRow = if (BackspaceSlide.upCellsBelow(centerY, keyH, viewHeight)) 1 else -1
         val cells = listOf(
             Triple(BackspaceSlide.Zone.CENTER, 0, 0),
             Triple(BackspaceSlide.Zone.LEFT_WORD, -1, 0),
             Triple(BackspaceSlide.Zone.LEFT_ALL, -2, 0),
-            Triple(BackspaceSlide.Zone.UP_FORWARD, 0, -1),
-            Triple(BackspaceSlide.Zone.UP_ALL, 0, -2),
+            Triple(BackspaceSlide.Zone.UP_FORWARD, 0, upRow),
+            Triple(BackspaceSlide.Zone.UP_ALL, 0, upRow * 2),
         )
         for ((z, col, row) in cells) {
             val cx = centerX + col * keyW

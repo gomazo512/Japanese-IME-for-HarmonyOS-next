@@ -1760,7 +1760,7 @@ class InputHandler(
         if (LeftNumberState.numericPadReplacedByNumSymbol(splitEligible) && subMode == SubMode.NUMERIC) subMode = SubMode.NUMSYMBOL
     }
 
-    /** ↔キー: 左数字の反転。未確定時も↔表示のまま反転できる (和之さん指示 2026-12-29) */
+    /** ↔キー: 左数字の反転。左数字ON時は未確定時も反転でき、両側かな入力の未確定時は従来どおり無効 (和之さん指示 2026-12-29) */
     fun toggleLeftNumber() {
         leftNumber = LeftNumberState.toggled(leftNumber, composing = inputState != InputState.IDLE)
         host.render()

@@ -16,12 +16,17 @@ object LeftNumberState {
     fun visible(splitEligible: Boolean, hiragana: Boolean, subKana: Boolean, kanaLayoutFlick: Boolean): Boolean =
         splitEligible && hiragana && subKana && kanaLayoutFlick
 
-    /** ↔で反転できるか。未確定時も↔表示のまま反転できる (和之さん指示 2026-12-29) */
-    fun canToggle(composing: Boolean): Boolean = true
+    /**
+     * ↔で反転できるか。分割の右かな・左数字キー (左数字ON) のときは未確定時も
+     * ↔表示のまま反転できる。両側かな入力 (左数字OFF) のときは従来どおり、
+     * 未確定時は↔が゛表示に戻り押せない (和之さん指示 2026-12-29)。
+     */
+    fun canToggle(composing: Boolean, leftNumberOn: Boolean): Boolean =
+        leftNumberOn || !composing
 
-    /** ↔タップ後の状態。未確定時も反転する */
+    /** ↔タップ後の状態。両側かな入力の未確定時は無効化して現状維持 */
     fun toggled(current: Boolean, composing: Boolean): Boolean =
-        if (canToggle(composing)) !current else current
+        if (canToggle(composing, leftNumberOn = current)) !current else current
 
     /** kanaLayout変更後の状態。フリック以外では↔の置き場所が無いためリセット */
     fun afterKanaLayoutChange(current: Boolean, kanaLayoutFlick: Boolean): Boolean =

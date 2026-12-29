@@ -139,7 +139,7 @@ class GodanKeyboardView(
                 r += key.span
             }
         }
-        backspaceSlide.draw(canvas, theme, dp, big)
+        backspaceSlide.draw(canvas, theme, dp, big, height.toFloat())
     }
 
     private fun label(act: String) = when {

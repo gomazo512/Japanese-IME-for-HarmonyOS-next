@@ -115,9 +115,14 @@ class KeyboardView(
         return grid().getOrNull(r)?.getOrNull(logical - 1)
     }
 
-    /** ↔キーの場所 (右ブロック下段左端。左数字時は内側機能列、通常分割時は゛の重複スロット)。未確定時も↔のまま (和之さん指示 2026-12-29) */
+    /**
+     * ↔キーの場所 (右ブロック下段左端。左数字時は内側機能列、両側かな時は゛の重複スロット)。
+     * 左数字時 (右かな・左数字キー) は未確定時も↔のまま。両側かな入力のときは従来どおり
+     * 未確定時に゛へ戻る (和之さん指示 2026-12-29)。
+     */
     private fun isToggleSlot(r: Int, displayCol: Int): Boolean =
-        leftNumberToggle && split && r == 3 && displayCol == (if (leftNum) 5 else 4)
+        leftNumberToggle && split && r == 3 && displayCol == (if (leftNum) 5 else 4) &&
+            (leftNum || h.inputState == InputHandler.InputState.IDLE)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (rowH * 4 + 8 * dp).toInt())
@@ -138,7 +143,7 @@ class KeyboardView(
         0 -> "取消"
         1 -> "◀"
         2 -> "&"
-        else -> "↔"   // 未確定時も両矢印のまま
+        else -> "↔"   // 左数字時は未確定時も両矢印のまま
     } else if (col == 0) when (row) {
         0 -> "取消"
         1 -> "◀"
@@ -209,7 +214,7 @@ class KeyboardView(
                 canvas.drawText(s, cx, cy - (p.descent() + p.ascent()) / 2, p)
                 continue
             }
-            // 中央の字 (押している間はフリックの向きの字)。ターン中は現在の選択。↔スロットは未確定時も↔
+            // 中央の字 (押している間はフリックの向きの字)。ターン中は現在の選択。↔スロットは左数字時だけ未確定時も↔ (両側かなは゛へ戻る)
             val center = when {
                 isToggleSlot(r, c) -> "↔"
                 active && guide -> keyText(key, 0)   // ガイド表示中は押したキーは根の字のまま (選択はガイド側)
@@ -254,7 +259,7 @@ class KeyboardView(
             }
         }
         if (guide) drawFlickGuide(canvas, w, k)
-        backspaceSlide.draw(canvas, theme, dp, big)
+        backspaceSlide.draw(canvas, theme, dp, big, height.toFloat())
     }
 
     /**

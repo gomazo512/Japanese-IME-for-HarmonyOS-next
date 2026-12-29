@@ -136,7 +136,7 @@ class PaletteView(
             canvas.drawRoundRect(rect, 8 * dp, 8 * dp, paint)
             drawText(canvas, s, i * bw + bw / 2, by, 15f)
         }
-        backspaceSlide.draw(canvas, theme, dp, text)
+        backspaceSlide.draw(canvas, theme, dp, text, height.toFloat())
     }
 
     private fun drawText(canvas: Canvas, s: String, x: Float, y: Float, sp: Float) {

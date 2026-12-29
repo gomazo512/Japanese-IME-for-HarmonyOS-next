@@ -1,6 +1,8 @@
 package com.shunti.japaneseime
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackspaceSlideTest {
@@ -26,6 +28,21 @@ class BackspaceSlideTest {
         // 右・下へ外れたら対象外
         assertEquals(BackspaceSlide.Zone.NONE, zone(40f, 0f))
         assertEquals(BackspaceSlide.Zone.NONE, zone(0f, 40f))
+    }
+
+    @Test fun upCellsBelowOnlyWhenTopRow() {
+        // キー高50・4段 (高さ200)。最上段の中心25では上2セルが収まらず下へ開く
+        assertTrue(BackspaceSlide.upCellsBelow(centerY = 25f, keyH = 50f, viewHeight = 200f))
+        // ガイド余白ぶん下がっていても上2セルが収まらなければ下へ開く
+        assertTrue(BackspaceSlide.upCellsBelow(centerY = 55f, keyH = 50f, viewHeight = 230f))
+        // 上に2セル収まる段 (中心125以上) は指どおり上へ出す
+        assertFalse(BackspaceSlide.upCellsBelow(centerY = 125f, keyH = 50f, viewHeight = 200f))
+        assertFalse(BackspaceSlide.upCellsBelow(centerY = 175f, keyH = 50f, viewHeight = 200f))
+        // 下にも収まらない場合は反転しない (従来どおり上)
+        assertFalse(BackspaceSlide.upCellsBelow(centerY = 25f, keyH = 50f, viewHeight = 100f))
+        // 不正な寸法では反転しない
+        assertFalse(BackspaceSlide.upCellsBelow(centerY = 25f, keyH = 0f, viewHeight = 200f))
+        assertFalse(BackspaceSlide.upCellsBelow(centerY = 25f, keyH = 50f, viewHeight = 0f))
     }
 
     @Test fun deleteBeforeUnit() {

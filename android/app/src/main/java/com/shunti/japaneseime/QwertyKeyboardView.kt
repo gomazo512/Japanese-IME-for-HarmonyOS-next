@@ -269,7 +269,7 @@ class QwertyKeyboardView(
         }
         laidOut = out
         drawGlide(canvas)
-        backspaceSlide.draw(canvas, theme, dp, text)
+        backspaceSlide.draw(canvas, theme, dp, text, height.toFloat())
     }
 
     private fun keyAt(x: Float, y: Float) = laidOut.firstOrNull { it.second.contains(x, y) }?.first

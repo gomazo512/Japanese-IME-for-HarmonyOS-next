@@ -17,8 +17,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
@@ -52,6 +50,12 @@ class MainActivity : Activity() {
     private lateinit var dictFileResult: TextView
     private lateinit var suppList: LinearLayout
     private lateinit var screenshotSwitch: Switch
+    // モダンUI (2026-12-29、Sweet IME 参考): ホーム (状態・試し打ち・設定一覧) とカテゴリ別ページ
+    private lateinit var homePage: LinearLayout
+    private lateinit var settingsList: LinearLayout
+    private var currentCard: LinearLayout? = null
+    private val pages = ArrayList<LinearLayout>()
+    private val summaries = ArrayList<Pair<TextView, () -> String>>()
     private val dp get() = resources.displayMetrics.density
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,9 +64,10 @@ class MainActivity : Activity() {
         haptics = Haptics(this)
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(20), px(16), px(20), px(32))
+            setPadding(px(20), px(20), px(20), px(40))
         }
         scroll = ScrollView(this).apply {
+            setBackgroundColor(bgColor())
             addView(col)
             // 画面の端まで描く端末 (Android 15 以降) で、状態バーとナビゲーションバーに重ならないように
             setOnApplyWindowInsetsListener { v, insets ->
@@ -75,12 +80,25 @@ class MainActivity : Activity() {
         }
         setContentView(scroll)
         build()
-        jumpTo(intent)
+        // Android 16 (targetSdk 36) では予測戻るが既定有効で onBackPressed が呼ばれないため、API 33+ はコールバックで受ける
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+                if (pages.any { it.visibility == View.VISIBLE }) showHome() else finish()
+            }
+        }
+        val restored = savedInstanceState?.getInt("page", -1) ?: -1
+        if (restored in pages.indices) showPage(pages[restored]) else jumpTo(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         jumpTo(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("page", pages.indexOfFirst { it.visibility == View.VISIBLE })
     }
 
     /** キーボードのメニューの「辞書に登録」から来たときは、ユーザー辞書の所へ */
@@ -94,14 +112,12 @@ class MainActivity : Activity() {
         // キーボードのメニューの「定型文編集」から来たときは、定型文の一覧 (10件全部) の所へ
         if (intent?.getStringExtra("section") == "templates") {
             refreshTemplates()
-            scroll.post { scroll.smoothScrollTo(0, templateSection.top) }
+            showPage(templateSection)
             return
         }
         if (intent?.getStringExtra("section") != "dict") return
-        scroll.post {
-            scroll.smoothScrollTo(0, dictSection.top)
-            dictReading.requestFocus()
-        }
+        showPage(dictSection)
+        dictReading.requestFocus()
     }
 
     private fun hasScreenshotPermission(): Boolean =
@@ -123,6 +139,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateSteps()
+        refreshSummaries()
         refreshTemplates()
         refreshSuppressed()   // キーボードで消した候補を読み直す
     }
@@ -136,69 +153,84 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- 画面の組み立て
     private fun build() {
-        col.addView(text("shunti IME", 26f, bold = true))
-        col.addView(text("文脈を読む AI 変換（shuntelligence）で打つ、日本語のフリックキーボード。変換は端末の中だけで行い、通信はしません。", 14f, secondary = true))
+        homePage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        addRow(homePage)
+        homePage.addView(text("shunti IME", 32f, bold = true))
+        homePage.addView(text("文脈を読む AI 変換（shuntelligence）で打つ、日本語のフリックキーボード。変換は端末の中だけで行い、通信はしません。", 14f, secondary = true))
 
-        section("キーボードを使えるようにする")
+        // 状態カード: 有効化・切り替えの手順と主ボタン
+        val status = homeCard()
         step1 = text("", 15f)
-        col.addView(step1)
-        col.addView(button("キーボードの設定を開く") { startActivity(Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)) })
+        status.addView(step1)
         step2 = text("", 15f)
-        col.addView(step2)
-        col.addView(button("キーボードを切り替える") { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker() })
-        col.addView(EditText(this).apply {
-            hint = "試し打ち"
-            minLines = 3
-            gravity = Gravity.TOP
-        }, lp(top = 8))
+        status.addView(step2)
+        status.addView(filledButton("キーボードを切り替える") { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker() }, lp(top = 12))
+        status.addView(button("キーボードの設定を開く") { startActivity(Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)) }, lp(top = 10))
 
-        section("入力")
-        col.addView(text("かなの配列", 14f, secondary = true))
+        homePage.addView(accentLabel("試し打ち"), lp(top = 28))
+        val trial = homeCard(top = 10)
+        trial.addView(editText().apply {
+            hint = "ここをタップして入力してみてください"
+            minLines = 2
+            gravity = Gravity.TOP
+        })
+
+        homePage.addView(accentLabel("設定"), lp(top = 28))
+        settingsList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(8), px(6), px(8), px(6))
+            background = rounded(cardColor(), 24)
+        }
+        homePage.addView(settingsList, lp(top = 10))
+        homePage.addView(text("設定はキーボードを次に表示したときに反映されます。", 13f, secondary = true), lp(top = 16))
+
+        section("入力", "あ") { kanaLabel() + "・英字 " + if (settings.alphaLayout == "FLICK") "フリック" else "QWERTY" }
+        addRow(text("かなの配列", 14f, secondary = true))
         val kanaLayouts = listOf("FLICK", "QWERTY", "GODAN")
-        col.addView(radios(listOf("フリック", "QWERTY (ローマ字)", "GODAN (ローマ字)"), kanaLayouts.indexOf(settings.kanaLayout).coerceAtLeast(0)) {
+        addRow(radios(listOf("フリック", "QWERTY (ローマ字)", "GODAN (ローマ字)"), kanaLayouts.indexOf(settings.kanaLayout).coerceAtLeast(0)) {
             settings.kanaLayout = kanaLayouts[it]
         })
-        col.addView(switch("GODAN を左右反転", settings.godanMirror) { settings.godanMirror = it }, lp(top = 4))
-        col.addView(text("英字の配列", 14f, secondary = true), lp(top = 8))
-        col.addView(radios(listOf("QWERTY", "フリック"), if (settings.alphaLayout == "FLICK") 1 else 0) {
+        addRow(switch("GODAN を左右反転", settings.godanMirror) { settings.godanMirror = it }, lp(top = 4))
+        addRow(text("英字の配列", 14f, secondary = true), lp(top = 8))
+        addRow(radios(listOf("QWERTY", "フリック"), if (settings.alphaLayout == "FLICK") 1 else 0) {
             settings.alphaLayout = if (it == 1) "FLICK" else "QWERTY"
         })
         // ライブ変換 (入力中の文字も変換して表示): PC 版と同じ オフ・遅延 (打つ手が止まってから)・常時 (2026-12-06)
-        col.addView(text("ライブ変換 (入力中の文字も変換して表示)", 14f, secondary = true), lp(top = 8))
-        col.addView(radios(listOf("オフ", "遅延", "常時"), if (!settings.liveDisplay) 0 else if (settings.liveWait) 1 else 2) {
+        addRow(text("ライブ変換 (入力中の文字も変換して表示)", 14f, secondary = true), lp(top = 8))
+        addRow(radios(listOf("オフ", "遅延", "常時"), if (!settings.liveDisplay) 0 else if (settings.liveWait) 1 else 2) {
             settings.liveDisplay = it > 0
             settings.liveWait = it == 1
         })
-        col.addView(text("遅延は、打つ手が止まってから変換します。", 12f, secondary = true))
-        col.addView(switch("句読点を入力中の文字にする", settings.punctComposing) { settings.punctComposing = it }, lp(top = 8))
-        col.addView(text("オンにすると、何も打っていない時の句読点 (、。！？…) もすぐには確定せず、続けて打った字と一緒に確定します。", 12f, secondary = true))
-        col.addView(switch("グライド入力", settings.glideEnabled) { settings.glideEnabled = it }, lp(top = 8))
-        col.addView(text("QWERTY のキーをなぞって入力する (ローマ字・英語)", 12f, secondary = true))
-        col.addView(switch("声の入力", settings.voiceEnabled) {
+        addRow(text("遅延は、打つ手が止まってから変換します。", 12f, secondary = true))
+        addRow(switch("句読点を入力中の文字にする", settings.punctComposing) { settings.punctComposing = it }, lp(top = 8))
+        addRow(text("オンにすると、何も打っていない時の句読点 (、。！？…) もすぐには確定せず、続けて打った字と一緒に確定します。", 12f, secondary = true))
+        addRow(switch("グライド入力", settings.glideEnabled) { settings.glideEnabled = it }, lp(top = 8))
+        addRow(text("QWERTY のキーをなぞって入力する (ローマ字・英語)", 12f, secondary = true))
+        addRow(switch("声の入力", settings.voiceEnabled) {
             settings.voiceEnabled = it
             if (it && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                 requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_MIC)
         }, lp(top = 8))
-        col.addView(text("何も入力していない時、候補バーの左端にマイクが出ます。押して話し、もう一度押すと変換します。声はこの端末の中だけで変換し、外には送りません。初めて使う時は準備に 30 秒ほどかかります", 12f, secondary = true))
-        col.addView(switch("声の入力の学習", settings.voiceLearn) { settings.voiceLearn = it }, lp(top = 8))
-        col.addView(text("文節の候補を選び直すと、その語と聞き間違いの癖を少しずつ覚えます", 12f, secondary = true))
-        col.addView(button("声の学習をリセット") {
+        addRow(text("何も入力していない時、候補バーの左端にマイクが出ます。押して話し、もう一度押すと変換します。声はこの端末の中だけで変換し、外には送りません。初めて使う時は準備に 30 秒ほどかかります", 12f, secondary = true))
+        addRow(switch("声の入力の学習", settings.voiceLearn) { settings.voiceLearn = it }, lp(top = 8))
+        addRow(text("文節の候補を選び直すと、その語と聞き間違いの癖を少しずつ覚えます", 12f, secondary = true))
+        addRow(button("声の学習をリセット") {
             AlertDialog.Builder(this)
                 .setMessage("声の入力で覚えた語と聞き間違いの癖をすべて消しますか？")
                 .setPositiveButton("消す") { _, _ -> java.io.File(filesDir, "voice_learn.tsv").delete() }
                 .setNegativeButton("やめる", null)
                 .show()
         }, lp(top = 4))
-        col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
-        col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
-        col.addView(switch("?123キーを特殊配列にする", settings.numSymbolSpecial) { settings.numSymbolSpecial = it }, lp(top = 8))
-        col.addView(text("オンのときは、QWERTYの?123キーで数字・記号の特殊配列が出ます。オフのときは、QWERTYの枠のまま英文字部分が記号キーに替わった配列が出ます (qwer は入力できません)。どちらの配列も、片手モードとタブレットモードでの幅は下の除外設定で決まります。あAキーで回る数字段と数値欄では、オフでも従来どおり数字が出ます。", 12f, secondary = true))
+        addRow(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
+        addRow(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
+        addRow(switch("?123キーを特殊配列にする", settings.numSymbolSpecial) { settings.numSymbolSpecial = it }, lp(top = 8))
+        addRow(text("オンのときは、QWERTYの?123キーで数字・記号の特殊配列が出ます。オフのときは、QWERTYの枠のまま英文字部分が記号キーに替わった配列が出ます (qwer は入力できません)。どちらの配列も、片手モードとタブレットモードでの幅は下の除外設定で決まります。あAキーで回る数字段と数値欄では、オフでも従来どおり数字が出ます。", 12f, secondary = true))
         // フリック感度: 右ほど敏感 (判定距離が短い)。保存値は判定距離dp
         val flickLabel = text("", 14f, secondary = true)
         fun showFlick(dp: Int) { flickLabel.text = "フリック感度  ${dp}dp${if (dp == SmallSettings.FLICK_DEFAULT) " (標準)" else ""}" }
         showFlick(settings.flickThresholdDp)
-        col.addView(flickLabel, lp(top = 12))
-        col.addView(SeekBar(this).apply {
+        addRow(flickLabel, lp(top = 12))
+        addRow(seekBar().apply {
             max = SmallSettings.FLICK_CHOICES.size - 1
             progress = SmallSettings.FLICK_CHOICES.size - 1 - SmallSettings.FLICK_CHOICES.indexOf(settings.flickThresholdDp)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -211,45 +243,46 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(s: SeekBar) {}
             })
         })
-        col.addView(text("右へ行くほど短い移動でフリックと判定します。かな・英字フリックと数字パッドに効きます (GODAN は対象外)。", 12f, secondary = true))
-        col.addView(slider("長押し判定時間", "ms", SmallSettings.LONG_MIN, SmallSettings.LONG_MAX, 50, settings.longPressMs) {
+        addRow(text("右へ行くほど短い移動でフリックと判定します。かな・英字フリックと数字パッドに効きます (GODAN は対象外)。", 12f, secondary = true))
+        addRow(slider("長押し判定時間", "ms", SmallSettings.LONG_MIN, SmallSettings.LONG_MAX, 50, settings.longPressMs) {
             settings.longPressMs = it
         }, lp(top = 8))
-        col.addView(text("記号・空白の長押し (片手切替)、確定キーの長押し (残りを全部確定)、⌫の長押し (スライドキー表示)、定型文のつまみの長押し (並び替え) の判定時間です。◀▶ の繰り返し開始は変わりません。", 12f, secondary = true))
-        col.addView(switch("バックスペースキーの拡張", settings.backspaceSlide) { settings.backspaceSlide = it }, lp(top = 8))
-        col.addView(text("オンにすると、⌫を長押ししている間スライドキーが出て、左へ滑らせると文／単語単位・左側全部、上 (最上段では下) へ滑らせるとカーソル右側を1文字ずつ・右側全部を消せます。オフの間は従来どおり、押し続けると繰り返し削除します。", 12f, secondary = true))
-        col.addView(switch("英字の表記違い候補", settings.latinVariants) { settings.latinVariants = it }, lp(top = 8))
-        col.addView(text("英字を打つと候補帯に大文字・小文字・全角の形が出て、タップで直前の単語を置き換えます。パスワード・メール・URL の欄では出しません。", 12f, secondary = true))
-        col.addView(switch("ターンフリック", settings.turnFlick) { settings.turnFlick = it }, lp(top = 8))
-        col.addView(text("かなフリックで指を曲げて、濁音・半濁音・小書き (ぁ・ゃ など)・拗音を打てます。あ段は右上 (ぱ は左上) へ斜めにフリックします。曲げる先はキーの角に表示されます。", 12f, secondary = true))
-        col.addView(switch("トリムフリック", settings.trimFlick) { settings.trimFlick = it }, lp(top = 8))
-        col.addView(text("キーボードの外周の機能キー (⌫・◀・▶ を除く) から文字キーの上へ指を滑らせて離すと「っ」を入力します。ターンフリックがオンのときのみ有効です。", 12f, secondary = true))
-        col.addView(switch("ターンフリックの数字入力", settings.turnNumbers) { settings.turnNumbers = it }, lp(top = 8))
-        col.addView(text("お段の方向 (下) へフリックしてから左へ曲げて、左の数字の位置まで動かすと半角の数字を入力します (あ＝1、か＝2 … わ＝0)。ターンフリックがオンのときのみ有効です。", 12f, secondary = true))
+        addRow(text("記号・空白の長押し (片手切替)、確定キーの長押し (残りを全部確定)、⌫の長押し (スライドキー表示)、定型文のつまみの長押し (並び替え) の判定時間です。◀▶ の繰り返し開始は変わりません。", 12f, secondary = true))
+        addRow(switch("バックスペースキーの拡張", settings.backspaceSlide) { settings.backspaceSlide = it }, lp(top = 8))
+        addRow(text("オンにすると、⌫を長押ししている間スライドキーが出て、左へ滑らせると文／単語単位・左側全部、上 (最上段では下) へ滑らせるとカーソル右側を1文字ずつ・右側全部を消せます。オフの間は従来どおり、押し続けると繰り返し削除します。", 12f, secondary = true))
+        addRow(switch("英字の表記違い候補", settings.latinVariants) { settings.latinVariants = it }, lp(top = 8))
+        addRow(text("英字を打つと候補帯に大文字・小文字・全角の形が出て、タップで直前の単語を置き換えます。パスワード・メール・URL の欄では出しません。", 12f, secondary = true))
+        addRow(switch("ターンフリック", settings.turnFlick) { settings.turnFlick = it }, lp(top = 8))
+        addRow(text("かなフリックで指を曲げて、濁音・半濁音・小書き (ぁ・ゃ など)・拗音を打てます。あ段は右上 (ぱ は左上) へ斜めにフリックします。曲げる先はキーの角に表示されます。", 12f, secondary = true))
+        addRow(switch("トリムフリック", settings.trimFlick) { settings.trimFlick = it }, lp(top = 8))
+        addRow(text("キーボードの外周の機能キー (⌫・◀・▶ を除く) から文字キーの上へ指を滑らせて離すと「っ」を入力します。ターンフリックがオンのときのみ有効です。", 12f, secondary = true))
+        addRow(switch("ターンフリックの数字入力", settings.turnNumbers) { settings.turnNumbers = it }, lp(top = 8))
+        addRow(text("お段の方向 (下) へフリックしてから左へ曲げて、左の数字の位置まで動かすと半角の数字を入力します (あ＝1、か＝2 … わ＝0)。ターンフリックがオンのときのみ有効です。", 12f, secondary = true))
 
-        section("変換")
-        col.addView(text("変換モデル", 14f, secondary = true))
-        col.addView(radios(listOf("標準 (S8)", "軽量 (XS5)"), if (settings.model == "light") 1 else 0) {
+        section("変換", "変") { if (settings.model == "light") "軽量 (XS5)" else "標準 (S8)" }
+        addRow(text("変換モデル", 14f, secondary = true))
+        addRow(radios(listOf("標準 (S8)", "軽量 (XS5)"), if (settings.model == "light") 1 else 0) {
             settings.model = if (it == 1) "light" else "standard"
         })
-        col.addView(text("変換が遅いと感じる端末では軽量にしてください。次にキーボードを開いたときから変わります。", 12f, secondary = true))
+        addRow(text("変換が遅いと感じる端末では軽量にしてください。次にキーボードを開いたときから変わります。", 12f, secondary = true))
 
-        section("振動")
+        section("振動", "振") { if (settings.haptic) "オン・" + listOf("弱", "中", "強")[settings.hapticStrength.coerceIn(0, 2)] else "オフ" }
         val strength = radios(listOf("弱", "中", "強"), settings.hapticStrength) {
+            if (!settings.haptic) return@radios
             settings.hapticStrength = it
             haptics.tick(it)   // 強さを選んだら一度鳴らす
         }
-        col.addView(switch("キー入力時の振動", settings.haptic) {
+        addRow(switch("キー入力時の振動", settings.haptic) {
             settings.haptic = it
-            for (i in 0 until strength.childCount) strength.getChildAt(i).isEnabled = it
+            setEnabledRecursive(strength, it); strength.alpha = if (it) 1f else 0.4f
             if (it) haptics.tick(settings.hapticStrength)
         })
-        col.addView(text("強さ", 14f, secondary = true), lp(top = 8))
-        col.addView(strength)
-        for (i in 0 until strength.childCount) strength.getChildAt(i).isEnabled = settings.haptic
-        col.addView(text("端末の「タッチ時の振動」の設定に関係なく鳴ります。", 12f, secondary = true))
+        addRow(text("強さ", 14f, secondary = true), lp(top = 8))
+        addRow(strength)
+        setEnabledRecursive(strength, settings.haptic); strength.alpha = if (settings.haptic) 1f else 0.4f
+        addRow(text("端末の「タッチ時の振動」の設定に関係なく鳴ります。", 12f, secondary = true))
 
-        section("見た目")
+        section("見た目", "見") { "テーマ " + listOf("端末に合わせる", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)] }
         // 高さ・幅・位置・分割ギャップはカバー/メイン×縦向き/横向き別に記憶する。ここでは開いている画面と向きの値を編集する
         val profile = SizeAdjust.profile(
             resources.configuration.smallestScreenWidthDp, resources.configuration.screenWidthDp,
@@ -259,14 +292,14 @@ class MainActivity : Activity() {
         // 分割の中央の空きはメイン画面の値。カバー画面で開いたときはメイン画面・縦向きを編集する
         val gapProfile = if (profile.screen == SizeAdjust.ScreenClass.MAIN) profile
             else SizeAdjust.Profile(SizeAdjust.ScreenClass.MAIN, SizeAdjust.OrientationClass.PORTRAIT)
-        col.addView(text("キーボードの高さ・幅・位置は、カバー画面とメイン画面、それぞれ縦向きと横向きで別々に覚えます。いまは${SizeAdjust.profileLabel(profile)}の値を編集しています。", 12f, secondary = true))
-        col.addView(text("テーマ", 14f, secondary = true))
-        col.addView(radios(listOf("端末に合わせる", "ライト", "ダーク"), settings.theme) { settings.theme = it })
+        addRow(text("キーボードの高さ・幅・位置は、カバー画面とメイン画面、それぞれ縦向きと横向きで別々に覚えます。いまは${SizeAdjust.profileLabel(profile)}の値を編集しています。", 12f, secondary = true))
+        addRow(text("テーマ", 14f, secondary = true))
+        addRow(radios(listOf("端末に合わせる", "ライト", "ダーク"), settings.theme) { settings.theme = it })
         val hLabel = text("", 14f, secondary = true)
         fun showH(v: Int) { hLabel.text = "キーボードの高さ$scLabel  $v%" }
         showH(settings.heightPercentFor(profile))
-        col.addView(hLabel, lp(top = 12))
-        col.addView(SeekBar(this).apply {
+        addRow(hLabel, lp(top = 12))
+        addRow(seekBar().apply {
             max = (Settings.HEIGHT_MAX - Settings.HEIGHT_MIN) / 5
             progress = (settings.heightPercentFor(profile) - Settings.HEIGHT_MIN) / 5
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -279,52 +312,52 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(s: SeekBar) {}
             })
         })
-        col.addView(slider("キーボードの下の余白 (画面下のボタンと重なるとき)", "dp", 0, 48, 4, settings.bottomExtraDp) {
+        addRow(slider("キーボードの下の余白 (画面下のボタンと重なるとき)", "dp", 0, 48, 4, settings.bottomExtraDp) {
             settings.bottomExtraDp = it
         }, lp(top = 8))
-        col.addView(text("非分割で片手モードがオフのときは、幅は画面いっぱい (100%) 固定です。狭くしたいときは片手モードかフローティングを使ってください。", 12f, secondary = true), lp(top = 8))
-        col.addView(slider("分割の中央の空き (${SizeAdjust.profileLabel(gapProfile)})", "%", Settings.GAP_MIN, Settings.GAP_MAX, 1, settings.gapPercentFor(gapProfile)) {
+        addRow(text("非分割で片手モードがオフのときは、幅は画面いっぱい (100%) 固定です。狭くしたいときは片手モードかフローティングを使ってください。", 12f, secondary = true), lp(top = 8))
+        addRow(slider("分割の中央の空き (${SizeAdjust.profileLabel(gapProfile)})", "%", Settings.GAP_MIN, Settings.GAP_MAX, 1, settings.gapPercentFor(gapProfile)) {
             settings.setGapPercent(gapProfile, it)
         }, lp(top = 8))
-        col.addView(text("片手モード", 14f, secondary = true), lp(top = 12))
-        col.addView(radios(listOf("オフ", "左手", "右手"), listOf("off", "left", "right").indexOf(settings.oneHanded).coerceAtLeast(0)) {
+        addRow(text("片手モード", 14f, secondary = true), lp(top = 12))
+        addRow(radios(listOf("オフ", "左手", "右手"), listOf("off", "left", "right").indexOf(settings.oneHanded).coerceAtLeast(0)) {
             settings.oneHanded = listOf("off", "left", "right")[it]
             if (it != 0) settings.floating = false
         })
-        col.addView(slider("片手モードの幅$scLabel", "%", Settings.ONE_HAND_WIDTH_MIN, 100, 5, settings.oneHandWidthPercentFor(profile)) { settings.setOneHandWidthPercent(profile, it) }, lp(top = 8))
-        col.addView(switch("片手モードでQWERTYキー及び?123キーは除外する", settings.oneHandExcludeQwertyNumSymbol) { settings.oneHandExcludeQwertyNumSymbol = it }, lp(top = 8))
-        col.addView(text("既定はオフで、オフのときはQWERTYと?123の配列も片手モードに寄ります。オンにすると、片手モードの間も幅100%になります (タブレットモードの除外がオフで分割条件を満たせば、その中で分割します)。", 12f, secondary = true))
-        col.addView(switch("フローティング (画面の上の好きな所に小さく出す)", settings.floating) { settings.floating = it }, lp(top = 8))
-        col.addView(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(profile)) { settings.setFloatWidthPercent(profile, it) }, lp(top = 8))
-        col.addView(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
-        col.addView(switch("分割キーボード (広い画面で左右に分ける)", settings.splitKeyboard) { settings.splitKeyboard = it }, lp(top = 8))
-        col.addView(slider("分割が有効になる画面幅 (これを超えたら分割)", "dp",
+        addRow(slider("片手モードの幅$scLabel", "%", Settings.ONE_HAND_WIDTH_MIN, 100, 5, settings.oneHandWidthPercentFor(profile)) { settings.setOneHandWidthPercent(profile, it) }, lp(top = 8))
+        addRow(switch("片手モードでQWERTYキー及び?123キーは除外する", settings.oneHandExcludeQwertyNumSymbol) { settings.oneHandExcludeQwertyNumSymbol = it }, lp(top = 8))
+        addRow(text("既定はオフで、オフのときはQWERTYと?123の配列も片手モードに寄ります。オンにすると、片手モードの間も幅100%になります (タブレットモードの除外がオフで分割条件を満たせば、その中で分割します)。", 12f, secondary = true))
+        addRow(switch("フローティング (画面の上の好きな所に小さく出す)", settings.floating) { settings.floating = it }, lp(top = 8))
+        addRow(slider("フローティングの幅$scLabel", "%", Settings.WIDTH_MIN, 100, 5, settings.floatWidthPercentFor(profile)) { settings.setFloatWidthPercent(profile, it) }, lp(top = 8))
+        addRow(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
+        addRow(switch("分割キーボード (広い画面で左右に分ける)", settings.splitKeyboard) { settings.splitKeyboard = it }, lp(top = 8))
+        addRow(slider("分割が有効になる画面幅 (これを超えたら分割)", "dp",
             SplitGeometry.SPLIT_MIN_WIDTH_MIN, SplitGeometry.SPLIT_MIN_WIDTH_MAX, 10, settings.splitMinWidthDp) {
             settings.splitMinWidthDp = it
         }, lp(top = 8))
-        col.addView(switch("タブレットモードでQWERTYキー及び?123キーは除外する", settings.tabletExcludeQwertyNumSymbol) { settings.tabletExcludeQwertyNumSymbol = it }, lp(top = 8))
-        col.addView(text("タブレットモードは分割キーボードのことです。既定はオフで、オフのときはQWERTYと?123の配列も左右に分かれます。オンにすると、分割せず幅100%になります。片手モードの間は片手側の除外設定が優先します。", 12f, secondary = true))
-        col.addView(text("分割が有効になる画面幅の既定は600dpです。画面幅がこの値を超えると、フリック等を左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間は、片手の除外がオンでタブレットの除外がオフのQWERTY・?123を除き、分割は効きません。記号・絵文字の一覧は片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の除外だけがオンの間は「分割 (QWERTY・?123のみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (短辺600dp) は、この設定では変わりません。", 12f, secondary = true))
-        col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
-        col.addView(switch("フリックガイドを出す", settings.flickGuide) { settings.flickGuide = it }, lp(top = 8))
-        col.addView(text("フリックのキーを押している間、上下左右の字を十字ガイドで大きく出し、今選んでいる字を色で示します。ターンフリック中は現在の選択と、曲げる先の印に追従します。", 12f, secondary = true))
-        col.addView(switch("フリックガイドをキーの上に出す", settings.flickGuideAbove) { settings.flickGuideAbove = it }, lp(top = 8))
-        col.addView(text("Gboardと同じように、キーを押した直後は円形ガイドの中に上下左右の字を出し、フリックで文字を選ぶと選んだ字だけを大きな円でキーの上に出します。ターンフリック中は「にゃ」「のう」のような複合字が出ます。オフのときはキー位置に十字ガイドを出します。", 12f, secondary = true))
-        col.addView(slider("候補バーの行数", "行", SmallSettings.CAND_ROWS_MIN, SmallSettings.CAND_ROWS_MAX, 1, settings.candidateRows) {
+        addRow(switch("タブレットモードでQWERTYキー及び?123キーは除外する", settings.tabletExcludeQwertyNumSymbol) { settings.tabletExcludeQwertyNumSymbol = it }, lp(top = 8))
+        addRow(text("タブレットモードは分割キーボードのことです。既定はオフで、オフのときはQWERTYと?123の配列も左右に分かれます。オンにすると、分割せず幅100%になります。片手モードの間は片手側の除外設定が優先します。", 12f, secondary = true))
+        addRow(text("分割が有効になる画面幅の既定は600dpです。画面幅がこの値を超えると、フリック等を左右に分けて中央に空きを作ります。フローティングの間は効きません。片手の間は、片手の除外がオンでタブレットの除外がオフのQWERTY・?123を除き、分割は効きません。記号・絵文字の一覧は片手の設定によらず画面いっぱいに広がり、かなフリックへ戻ると片手に戻ります。キーボードの ⚙ からも切り替えられます。⚙メニューの分割は実際に効いているときだけオン表示になり、片手の除外だけがオンの間は「分割 (QWERTY・?123のみ)」と表示されます。カバー画面とメイン画面で別々に覚える高さなどの境目 (短辺600dp) は、この設定では変わりません。", 12f, secondary = true))
+        addRow(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
+        addRow(switch("フリックガイドを出す", settings.flickGuide) { settings.flickGuide = it }, lp(top = 8))
+        addRow(text("フリックのキーを押している間、上下左右の字を十字ガイドで大きく出し、今選んでいる字を色で示します。ターンフリック中は現在の選択と、曲げる先の印に追従します。", 12f, secondary = true))
+        addRow(switch("フリックガイドをキーの上に出す", settings.flickGuideAbove) { settings.flickGuideAbove = it }, lp(top = 8))
+        addRow(text("Gboardと同じように、キーを押した直後は円形ガイドの中に上下左右の字を出し、フリックで文字を選ぶと選んだ字だけを大きな円でキーの上に出します。ターンフリック中は「にゃ」「のう」のような複合字が出ます。オフのときはキー位置に十字ガイドを出します。", 12f, secondary = true))
+        addRow(slider("候補バーの行数", "行", SmallSettings.CAND_ROWS_MIN, SmallSettings.CAND_ROWS_MAX, 1, settings.candidateRows) {
             settings.candidateRows = it
         }, lp(top = 8))
-        col.addView(slider("候補の文字サイズ", "sp", SmallSettings.CAND_TEXT_MIN, SmallSettings.CAND_TEXT_MAX, 1, settings.candidateTextSp) {
+        addRow(slider("候補の文字サイズ", "sp", SmallSettings.CAND_TEXT_MIN, SmallSettings.CAND_TEXT_MAX, 1, settings.candidateTextSp) {
             settings.candidateTextSp = it
         }, lp(top = 8))
-        col.addView(slider("候補バーの行の高さ", "dp", SmallSettings.CAND_ROW_MIN, SmallSettings.CAND_ROW_MAX, 2, settings.candidateRowDp) {
+        addRow(slider("候補バーの行の高さ", "dp", SmallSettings.CAND_ROW_MIN, SmallSettings.CAND_ROW_MAX, 2, settings.candidateRowDp) {
             settings.candidateRowDp = it
         }, lp(top = 8))
-        col.addView(text("候補を2〜3行にすると帯が高くなります。提案の表示と両立します。見た目の変更は、キーボードを次に開いたときに反映されます。", 12f, secondary = true))
+        addRow(text("候補を2〜3行にすると帯が高くなります。提案の表示と両立します。見た目の変更は、キーボードを次に開いたときに反映されます。", 12f, secondary = true))
 
         // 定型文 (A案): 枠は10件固定で追加ボタンは無い。未設定は空欄で出し、押すと編集画面になる
-        section("定型文")
-        templateSection = col.getChildAt(col.childCount - 1)
-        col.addView(text(
+        section("定型文", "定") { "設定済み " + TemplateStore.load(this).count { it.isSet } + " / 10 件" }
+        templateSection = pages.last()
+        addRow(text(
             "あA1／あaキーの長押しで一覧を開き、名前を選ぶと本文を貼り付けます (未確定文字がある間は開きません。パスワード欄でも使えます)。" +
                 "枠は10件で、未設定の枠は空欄です。枠を押すと編集でき、編集画面で削除すると未設定に戻ります。左のつまみ (⋮⋮) を長押しして上下にスライドすると並び替えできます (貼り付け一覧の順も変わります)。",
             13f, secondary = true,
@@ -339,9 +372,9 @@ class MainActivity : Activity() {
         templateCard.addView(templateList)
         refreshTemplates()
 
-        section("ユーザー辞書")
-        dictSection = col.getChildAt(col.childCount - 1)
-        col.addView(text(
+        section("ユーザー辞書", "辞") { UserDict.get(this).list(null).size.toString() + " 件" }
+        dictSection = pages.last()
+        addRow(text(
             "登録した単語は、AI 変換が文の中でもほかの語と比べて選びます (しゅんてぃはすごい → shuntiはすごい)。" +
                 "動詞・形容詞は活用した形 (ググれば・ググった) でも変換されます。",
             13f, secondary = true,
@@ -364,8 +397,8 @@ class MainActivity : Activity() {
         val addCard = card("単語を登録")
         dictTarget = text("", 12f, secondary = true)
         addCard.addView(dictTarget)
-        dictReading = EditText(this).apply { hint = "読み (ひらがな)"; setSingleLine() }
-        val dictWord = EditText(this).apply { hint = "単語"; setSingleLine() }
+        dictReading = editText().apply { hint = "読み (ひらがな)"; setSingleLine() }
+        val dictWord = editText().apply { hint = "単語"; setSingleLine() }
         addCard.addView(dictReading)
         addCard.addView(dictWord)
         val posKeys = UserDict.POS_LABELS.keys.toList()
@@ -416,42 +449,42 @@ class MainActivity : Activity() {
         refreshDict()
 
         // 削除した候補 (2026-12-09、HarmonyOS 版と同じ): キーボードで候補を長押しして消したものを戻す
-        section("削除した候補")
-        col.addView(text("キーボードで候補を長押しして「候補から削除」したものです。戻すとまた出ます。ここで足すこともできます。読みを空けると、読みに関係なくその表記を含む候補を出しません。", 14f, secondary = true))
-        val supRead = EditText(this).apply { hint = "読み (空けるとすべての読み)"; setSingleLine() }
-        val supWord = EditText(this).apply { hint = "出さない表記"; setSingleLine() }
+        section("削除した候補", "削") { "候補を長押しして消したもの" }
+        addRow(text("キーボードで候補を長押しして「候補から削除」したものです。戻すとまた出ます。ここで足すこともできます。読みを空けると、読みに関係なくその表記を含む候補を出しません。", 14f, secondary = true))
+        val supRead = editText().apply { hint = "読み (空けるとすべての読み)"; setSingleLine() }
+        val supWord = editText().apply { hint = "出さない表記"; setSingleLine() }
         val supErr = text("", 12f, secondary = true)
-        col.addView(supRead, lp(top = 4))
-        col.addView(supWord)
-        col.addView(button("足す") {
+        addRow(supRead, lp(top = 4))
+        addRow(supWord)
+        addRow(button("足す") {
             val err = Suppressed.addManual(this, supRead.text.toString(), supWord.text.toString())
             supErr.text = err ?: ""
             if (err == null) { supRead.setText(""); supWord.setText(""); refreshSuppressed() }
         }, lp(top = 4))
-        col.addView(supErr)
+        addRow(supErr)
         suppList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(suppList)
+        addRow(suppList)
         refreshSuppressed()
 
-        section("学習")
-        col.addView(text("選んだ候補を覚えて、次から前に出します。覚えた中身はこの端末の中だけに保存します。", 14f, secondary = true))
-        col.addView(switch("AI学習 (確定した文から、この端末の中で変換を育てます)", settings.aiLearn) { settings.aiLearn = it }, lp(top = 4))
-        col.addView(text("最初はオフです。次にキーボードを開いたときから変わります。", 12f, secondary = true))
+        section("学習", "学") { "AI学習 " + if (settings.aiLearn) "オン" else "オフ" }
+        addRow(text("選んだ候補を覚えて、次から前に出します。覚えた中身はこの端末の中だけに保存します。", 14f, secondary = true))
+        addRow(switch("AI学習 (確定した文から、この端末の中で変換を育てます)", settings.aiLearn) { settings.aiLearn = it }, lp(top = 4))
+        addRow(text("最初はオフです。次にキーボードを開いたときから変わります。", 12f, secondary = true))
         val inferSwitch = switch("読みを推し量って覚える", settings.inferReadings) { settings.inferReadings = it }
         fun syncInferEnabled() {
             val on = settings.learnUnknownWords
             inferSwitch.isEnabled = on
             inferSwitch.alpha = if (on) 1f else 0.4f
         }
-        col.addView(switch("未知語を覚える", settings.learnUnknownWords) {
+        addRow(switch("未知語を覚える", settings.learnUnknownWords) {
             settings.learnUnknownWords = it
             syncInferEnabled()
         }, lp(top = 8))
-        col.addView(text("組み立てた未知語を覚えます (読みを推し量る動き・新語追加もまとめて止めます)", 12f, secondary = true))
-        col.addView(inferSwitch, lp(top = 8))
-        col.addView(text("消した読みや文の途中で消した続きから読みを推し量って覚えます", 12f, secondary = true))
+        addRow(text("組み立てた未知語を覚えます (読みを推し量る動き・新語追加もまとめて止めます)", 12f, secondary = true))
+        addRow(inferSwitch, lp(top = 8))
+        addRow(text("消した読みや文の途中で消した続きから読みを推し量って覚えます", 12f, secondary = true))
         syncInferEnabled()
-        col.addView(button("学習をリセット") {
+        addRow(button("学習をリセット") {
             AlertDialog.Builder(this)
                 .setTitle("学習をリセット")
                 .setMessage("覚えた変換をすべて消します。元に戻せません。")
@@ -465,24 +498,24 @@ class MainActivity : Activity() {
                 .setNegativeButton("やめる", null)
                 .show()
         })
-        col.addView(switch("クリップボードの履歴", settings.clipHistoryEnabled) { settings.clipHistoryEnabled = it }, lp(top = 8))
-        col.addView(text("コピーした文・画像・動画を履歴に残して、⚙ メニューから貼り付けられるようにします。オフの間は新しく記録せず、貼り付けのチップも出ません (今ある履歴は消えません)。", 12f, secondary = true))
+        addRow(switch("クリップボードの履歴", settings.clipHistoryEnabled) { settings.clipHistoryEnabled = it }, lp(top = 8))
+        addRow(text("コピーした文・画像・動画を履歴に残して、⚙ メニューから貼り付けられるようにします。オフの間は新しく記録せず、貼り付けのチップも出ません (今ある履歴は消えません)。", 12f, secondary = true))
         screenshotSwitch = switch("撮影したスクリーンショットを候補に出す", settings.screenshotCandidateEnabled) {
             settings.screenshotCandidateEnabled = it
             // 権限を求めるのは、ここでオンにしたときだけ (既定オフ。オフの間は写真を見ない)
             if (it && !hasScreenshotPermission())
                 requestPermissions(ScreenshotCandidate.permissionsToRequest(android.os.Build.VERSION.SDK_INT).toTypedArray(), REQ_SCREENSHOT)
         }
-        col.addView(screenshotSwitch, lp(top = 8))
-        col.addView(text("オンにすると写真へのアクセスを求めます。撮影後5分以内のスクリーンショットだけを候補の帯に出し、そのまま貼り付けられます (貼り付け用の写しはクリップボード履歴に保存します)。「選んだ写真だけ」の許可では、選んだ中にスクリーンショットが含まれる場合だけ出ます。", 12f, secondary = true))
-        col.addView(text("クリップボード履歴の保持期間", 14f, secondary = true), lp(top = 8))
-        col.addView(radios(listOf("1時間", "1日", "7日", "30日"),
+        addRow(screenshotSwitch, lp(top = 8))
+        addRow(text("オンにすると写真へのアクセスを求めます。撮影後5分以内のスクリーンショットだけを候補の帯に出し、そのまま貼り付けられます (貼り付け用の写しはクリップボード履歴に保存します)。「選んだ写真だけ」の許可では、選んだ中にスクリーンショットが含まれる場合だけ出ます。", 12f, secondary = true))
+        addRow(text("クリップボード履歴の保持期間", 14f, secondary = true), lp(top = 8))
+        addRow(radios(listOf("1時間", "1日", "7日", "30日"),
             ClipRetention.CHOICES_HOURS.indexOf(settings.clipRetentionHours).coerceAtLeast(0)) {
             settings.clipRetentionHours = ClipRetention.CHOICES_HOURS[it]
             ClipStore.get(this).refresh()   // 短くしたら古いものをその場で消す
         })
-        col.addView(text("固定したものは、保持期間を過ぎても消えません。", 12f, secondary = true))
-        col.addView(button("クリップボードの履歴を消す") {
+        addRow(text("固定したものは、保持期間を過ぎても消えません。", 12f, secondary = true))
+        addRow(button("クリップボードの履歴を消す") {
             AlertDialog.Builder(this)
                 .setTitle("クリップボードの履歴を消す")
                 .setMessage("保存したクリップボードの履歴 (固定したものも含む) をすべて消します。元に戻せません。")
@@ -491,19 +524,19 @@ class MainActivity : Activity() {
                 .show()
         })
 
-        section("応援する")
-        col.addView(text("shunti IME は無料です。気に入ったら、開発の応援をしてもらえるとうれしいです。", 14f, secondary = true))
-        col.addView(button("Buy Me a Coffee") { open("https://buymeacoffee.com/shunti") })
-        col.addView(button("GitHub Sponsors") { open("https://github.com/sponsors/shuntilettuce") })
+        section("応援する", "応") { "開発の応援" }
+        addRow(text("shunti IME は無料です。気に入ったら、開発の応援をしてもらえるとうれしいです。", 14f, secondary = true))
+        addRow(button("Buy Me a Coffee") { open("https://buymeacoffee.com/shunti") })
+        addRow(button("GitHub Sponsors") { open("https://github.com/sponsors/shuntilettuce") })
 
-        section("このアプリについて")
+        section("このアプリについて", "i") { "バージョン " + packageManager.getPackageInfo(packageName, 0).versionName }
         val ver = packageManager.getPackageInfo(packageName, 0).versionName
-        col.addView(text("バージョン $ver", 14f, secondary = true))
+        addRow(text("バージョン $ver", 14f, secondary = true))
         // 更新の確認: アプリは通信しない (権限も無い) ので、Android 版の Release の一覧をブラウザで開いて、版を見比べてもらう (ユーザー 2026-11-05)
-        col.addView(button("github release") { open("https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases?q=android&expanded=true") })
-        col.addView(button("ライセンス") { showDoc("ライセンス", "licenses.txt") })
-        col.addView(button("プライバシーポリシー") { showDoc("プライバシーポリシー", "privacy.txt") })
-        col.addView(button("ソースコード (GitHub)") { open("https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next") })
+        addRow(button("github release") { open("https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases?q=android&expanded=true") })
+        addRow(button("ライセンス") { showDoc("ライセンス", "licenses.txt") })
+        addRow(button("プライバシーポリシー") { showDoc("プライバシーポリシー", "privacy.txt") })
+        addRow(button("ソースコード (GitHub)") { open("https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next") })
     }
 
     private fun open(url: String) {
@@ -578,7 +611,7 @@ class MainActivity : Activity() {
                         // 前面表示は elevation (Z順序) だけで行う。bringToFront は LinearLayout の
                         // 子順を変えて行の配置自体が末尾へ移り、ドラッグ中に消えるため使わない。
                         // 背景は通常透明なので、透けないようカード地より一段明るい不透明色にする
-                        row.background = rounded(if (isDark()) 0xFF31343A.toInt() else 0xFFFFFFFF.toInt(), 12)
+                        row.background = rounded(if (isDark()) 0xFF454B57.toInt() else 0xFFFFFFFF.toInt(), 12)
                         row.elevation = px(6).toFloat()
                         // スライド中は親のスクロールに取られないようにする
                         var parent = row.parent
@@ -642,13 +675,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), px(4))
         }
-        val nameEdit = EditText(this).apply {
+        val nameEdit = editText().apply {
             hint = "名前 (${TemplatePhrases.NAME_MAX}文字まで)"
             setSingleLine()
             setText(entry.name)
             setSelection(text.length)
         }
-        val bodyEdit = EditText(this).apply {
+        val bodyEdit = editText().apply {
             hint = "本文 (${TemplatePhrases.BODY_MAX}文字まで)"
             minLines = 5
             gravity = Gravity.TOP
@@ -767,7 +800,7 @@ class MainActivity : Activity() {
     private fun allPacks(): List<String> = (UserDict.get(this).packs() + listOfNotNull(dictPackNew)).distinct().sorted()
 
     private fun askPackName(title: String, initial: String, done: (String) -> Unit) {
-        val edit = EditText(this).apply { hint = "パックの名前"; setText(initial) }
+        val edit = editText().apply { hint = "パックの名前"; setText(initial) }
         AlertDialog.Builder(this).setTitle(title).setView(edit)
             .setPositiveButton("OK") { _, _ -> edit.text.toString().trim().takeIf { it.isNotEmpty() }?.let(done) }
             .setNegativeButton("キャンセル", null).show()
@@ -892,8 +925,8 @@ class MainActivity : Activity() {
         val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
         val cur = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD) ?: ""
         val selected = cur.startsWith("$packageName/")
-        step1.text = if (enabled) "✓ 1. キーボードの一覧で shunti IME を有効にした" else "1. キーボードの一覧で shunti IME を有効にする"
-        step2.text = if (selected) "✓ 2. shunti IME に切り替えた" else "2. 入力欄をタップして、shunti IME に切り替える"
+        step1.text = if (enabled) "✓ shunti IME を有効にしています" else "1. キーボードの一覧で shunti IME を有効にする"
+        step2.text = if (selected) "✓ shunti IME を使っています" else "2. 入力欄をタップして、shunti IME に切り替える"
     }
 
     private fun showDoc(title: String, asset: String) {
@@ -915,8 +948,120 @@ class MainActivity : Activity() {
         topMargin = px(top)
     }
 
-    private fun section(title: String) {
-        col.addView(text(title, 18f, bold = true), lp(top = 28))
+    // ---- モダンUI: 色とページ遷移 ----
+    private fun bgColor() = if (isDark()) 0xFF101216.toInt() else 0xFFF5F6F8.toInt()
+    private fun cardColor() = if (isDark()) 0xFF22252D.toInt() else 0xFFFFFFFF.toInt()
+    private fun tileColor() = if (isDark()) 0xFF333844.toInt() else 0xFFE8ECF5.toInt()
+    private fun accentColor() = if (isDark()) 0xFFA8C7FA.toInt() else 0xFF3B5BDB.toInt()
+    private fun dividerColor() = if (isDark()) 0xFF31343D.toInt() else 0xFFE3E6EC.toInt()
+    private fun kanaLabel() = when (settings.kanaLayout) { "QWERTY" -> "QWERTY (ローマ字)"; "GODAN" -> "GODAN (ローマ字)"; else -> "フリック" }
+
+    private fun accentLabel(s: String) = text(s, 15f, bold = true).apply { setTextColor(accentColor()) }
+
+    /** ホームのカード (状態・試し打ち) */
+    private fun homeCard(top: Int = 16): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(18), px(20), px(20))
+            background = rounded(cardColor(), 24)
+        }
+        homePage.addView(c, lp(top = top))
+        return c
+    }
+
+    /** 現在のカテゴリページのカードへ足す */
+    private fun addRow(v: View) { currentCard?.addView(v) ?: col.addView(v) }
+    private fun addRow(v: View, params: ViewGroup.LayoutParams) { currentCard?.addView(v, params) ?: col.addView(v, params) }
+
+    /** 読み上げでボタンとして伝える (TextView のままでは役割が付かない) */
+    private fun View.asButton() { accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(host, info); info.className = "android.widget.Button" }
+    } }
+    private fun View.asRadio() { accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(host, info); info.className = "android.widget.RadioButton" }
+    } }
+
+    private fun setEnabledRecursive(v: View, on: Boolean) {
+        v.isEnabled = on
+        if (v is ViewGroup) for (i in 0 until v.childCount) setEnabledRecursive(v.getChildAt(i), on)
+    }
+
+    private fun refreshSummaries() { for ((tv, f) in summaries) tv.text = runCatching { f() }.getOrDefault("") }
+
+    private fun showPage(page: View) {
+        homePage.visibility = View.GONE
+        for (p in pages) p.visibility = if (p === page) View.VISIBLE else View.GONE
+        scroll.post { scroll.scrollTo(0, 0) }
+    }
+
+    private fun showHome() {
+        refreshSummaries()
+        for (p in pages) p.visibility = View.GONE
+        homePage.visibility = View.VISIBLE
+        scroll.post { scroll.scrollTo(0, 0) }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (pages.any { it.visibility == View.VISIBLE }) showHome() else super.onBackPressed()
+    }
+
+    /**
+     * カテゴリ1件: ホームの設定一覧にアイコン付きの行を足し、押すと開くページ (戻る+見出し+カード) を作る。
+     * 以後の addRow はこのページのカードへ入る。summary はホーム行の副題で、戻るたびに読み直す。
+     */
+    private fun section(title: String, glyph: String, summary: () -> String) {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val back = text("‹  設定", 16f, bold = true).apply {
+            setTextColor(accentColor())
+            setPadding(0, px(10), px(16), px(10))
+            minimumHeight = px(44)
+            isClickable = true
+            asButton()
+            contentDescription = "設定の一覧に戻る"
+            setOnClickListener { showHome() }
+        }
+        page.addView(back)
+        page.addView(text(title, 28f, bold = true))
+        val cardBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(14), px(20), px(20))
+            background = rounded(cardColor(), 24)
+        }
+        page.addView(cardBox, lp(top = 16))
+        col.addView(page)
+        pages.add(page)
+        currentCard = cardBox
+
+        if (settingsList.childCount > 0) settingsList.addView(View(this).apply { setBackgroundColor(dividerColor()) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(1)).apply { leftMargin = px(72); rightMargin = px(12) })
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(68)
+            setPadding(px(12), px(10), px(12), px(10))
+            background = selectableBg()
+            isClickable = true
+            asButton()
+            setOnClickListener { showPage(page) }
+        }
+        row.addView(text(glyph, 18f, bold = true).apply {
+            gravity = Gravity.CENTER
+            setTextColor(accentColor())
+            background = rounded(tileColor(), 14)
+            layoutParams = LinearLayout.LayoutParams(px(48), px(48))
+        })
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), 0, 0, 0) }
+        texts.addView(text(title, 17f, bold = true))
+        val sub = text("", 13f, secondary = true)
+        texts.addView(sub)
+        summaries.add(sub to summary)
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(text("›", 20f, secondary = true))
+        settingsList.addView(row)
     }
 
     private fun isDark() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
@@ -942,15 +1087,15 @@ class MainActivity : Activity() {
         return d
     }
 
-    /** 角の丸いカード (HarmonyOS 版の設定と同じ形)。見出しつきで col に足し、中身を入れる箱を返す */
+    /** ページ内の小カード。見出しつきで現在のページに足し、中身を入れる箱を返す */
     private fun card(title: String): LinearLayout {
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(12), px(16), px(14))
-            background = rounded(if (isDark()) 0xFF26282C.toInt() else 0xFFF1F3F5.toInt(), 16)
+            setPadding(px(16), px(14), px(16), px(16))
+            background = rounded(tileColor(), 20)
         }
-        c.addView(text(title, 15f, bold = true))
-        col.addView(c, lp(top = 12))
+        c.addView(text(title, 16f, bold = true))
+        addRow(c, lp(top = 14))
         return c
     }
 
@@ -959,10 +1104,10 @@ class MainActivity : Activity() {
         text = label
         typeface = JpFont.get(context)
         isAllCaps = false
-        val fg = if (danger) 0xFFD9534F.toInt() else themeColor(android.R.attr.colorAccent)
+        val fg = if (danger) (if (isDark()) 0xFFFF8A80.toInt() else 0xFFB3261E.toInt()) else accentColor()
         setTextColor(fg)
         background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x22888888), rounded(0, 24, stroke = fg), null)
+            android.content.res.ColorStateList.valueOf(0x22888888), rounded(0, 28, stroke = fg), null)
         stateListAnimator = null
         setOnClickListener { onClick() }
     }
@@ -973,12 +1118,14 @@ class MainActivity : Activity() {
         typeface = Typeface.create(JpFont.get(context), Typeface.BOLD)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         gravity = Gravity.CENTER
-        setPadding(0, px(12), 0, px(12))
-        val accent = themeColor(android.R.attr.colorAccent)
+        setPadding(0, px(14), 0, px(14))
+        minimumHeight = px(52)
+        val accent = accentColor()
         background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x33000000), rounded(accent, 24), null)
+            android.content.res.ColorStateList.valueOf(0x33000000), rounded(accent, 28), null)
         setTextColor(onColor(accent))
         isClickable = true
+        asButton()
         setOnClickListener { onClick() }
     }
 
@@ -987,36 +1134,74 @@ class MainActivity : Activity() {
         return if (lum > 150) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
     }
 
-    /** 札を横に並べて 1 つ選ぶ (はみ出すときは横に送れる) */
+    /** 札を並べて 1 つ選ぶ。幅に収まらない分は次の行へ折り返す (横スクロールの外に隠さない) */
     private fun chipGroup(labels: List<String>, selected: Int, onPick: (Int) -> Unit): View {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var cur = selected
-        fun draw() {
-            row.removeAllViews()
-            labels.forEachIndexed { i, l -> row.addView(chip(l, i == cur) { cur = i; draw(); onPick(i) }, chipLp()) }
+        val chips = labels.mapIndexed { i, l ->
+            chip(l, i == cur) {
+                if (cur != i) { cur = i; labels.indices.forEach { j -> styleChip(box, j, j == cur) } }
+                onPick(i)
+            }
         }
-        draw()
-        return android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+        // 行詰め: 使える幅は画面幅から外側の余白 (col 40dp + カード 40dp) を引いた分
+        val room = resources.displayMetrics.widthPixels - px(80)
+        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        var row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        var used = 0
+        for (c in chips) {
+            c.measure(free, free)
+            val w = c.measuredWidth + px(8)
+            if (used > 0 && used + w > room) {
+                box.addView(row)
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                used = 0
+            }
+            row.addView(c, chipLp())
+            used += w
+        }
+        box.addView(row)
+        return box
+    }
+
+    /** チップの選択状態だけを塗り替える (作り直すと読み上げのフォーカスが飛ぶため) */
+    private fun styleChip(box: LinearLayout, index: Int, on: Boolean) {
+        var n = 0
+        for (r in 0 until box.childCount) {
+            val row = box.getChildAt(r) as? LinearLayout ?: continue
+            for (c in 0 until row.childCount) {
+                if (n == index) applyChipStyle(row.getChildAt(c) as TextView, on)
+                n++
+            }
+        }
+    }
+
+    private fun applyChipStyle(tv: TextView, on: Boolean) {
+        val accent = accentColor()
+        if (on) {
+            tv.background = rounded(accent, 20)
+            tv.setTextColor(onColor(accent))
+            tv.typeface = Typeface.create(JpFont.get(tv.context), Typeface.BOLD)
+        } else {
+            tv.background = rounded(tileColor(), 20)
+            tv.setTextColor(themeColor(android.R.attr.textColorPrimary))
+            tv.typeface = JpFont.get(tv.context)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 30) tv.stateDescription = if (on) "選択中" else "未選択"
     }
 
     private fun weighted(left: Int = 0) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = px(left) }
 
-    /** パックの札。選んでいるものは強調色で塗る */
+    /** パック・選択の札。選んでいるものは強調色で塗り、太字でも示す */
     private fun chip(label: String, on: Boolean, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        typeface = JpFont.get(context)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        setPadding(px(14), px(8), px(14), px(8))
-        val accent = themeColor(android.R.attr.colorAccent)
-        if (on) {
-            background = rounded(accent, 18)
-            // 強調色が明るいとき (ダークテーマなど) は白い字が飛ぶので、明るさで字の色を選ぶ
-            setTextColor(onColor(accent))
-            typeface = Typeface.create(JpFont.get(context), Typeface.BOLD)
-        } else {
-            background = rounded(0, 18, stroke = themeColor(android.R.attr.textColorSecondary))
-            setTextColor(themeColor(android.R.attr.textColorPrimary))
-        }
+        gravity = Gravity.CENTER
+        minimumHeight = px(44)
+        setPadding(px(16), px(10), px(16), px(10))
+        isClickable = true
+        asRadio()
+        applyChipStyle(this, on)
         setOnClickListener { onClick() }
     }
 
@@ -1030,34 +1215,82 @@ class MainActivity : Activity() {
         val attr = obtainStyledAttributes(intArrayOf(if (secondary) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary))
         attr.getColorStateList(0)?.let { setTextColor(it) }
         attr.recycle()
-        setPadding(0, px(4), 0, px(4))
+        setPadding(0, px(3), 0, px(3))
+        setLineSpacing(0f, 1.15f)
     }
 
-    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+    /** 通常のボタン: 薄い地のピル型 */
+    private fun button(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        typeface = JpFont.get(context)
-        isAllCaps = false
+        typeface = Typeface.create(JpFont.get(context), Typeface.BOLD)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        gravity = Gravity.CENTER
+        minimumHeight = px(52)
+        setPadding(px(16), px(13), px(16), px(13))
+        setTextColor(themeColor(android.R.attr.textColorPrimary))
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x22888888), rounded(tileColor(), 28), null)
+        isClickable = true
+        asButton()
         setOnClickListener { onClick() }
-        layoutParams = lp(top = 8)   // ボタンどうしが縦にくっつかないように (ユーザー 2026-11-05)。横に並べる所は addView で別に指定
+        layoutParams = lp(top = 10)
+    }
+
+    /** 入力欄: 薄い地・角丸 */
+    private fun editText() = EditText(this).apply {
+        typeface = JpFont.get(context)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setPadding(px(16), px(13), px(16), px(13))
+        background = rounded(tileColor(), 16)
+        setHintTextColor(themeColor(android.R.attr.textColorSecondary))
+        setOnFocusChangeListener { _, has ->
+            background = if (has) rounded(tileColor(), 16, stroke = accentColor()) else rounded(tileColor(), 16)
+        }
+    }
+
+    /** つまみ: 強調色 */
+    private fun seekBar() = SeekBar(this).apply {
+        progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
+        thumbTintList = android.content.res.ColorStateList.valueOf(accentColor())
+        setPadding(px(8), px(10), px(8), px(10))
     }
 
     @Suppress("DEPRECATION")
     private fun switch(label: String, on: Boolean, onChange: (Boolean) -> Unit) = Switch(this).apply {
         text = label
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        typeface = JpFont.get(context)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         isChecked = on
-        setPadding(0, px(8), 0, px(8))
+        minimumHeight = px(52)
+        setPadding(0, px(10), 0, px(10))
+        thumbTintList = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(onColor(accentColor()), if (isDark()) 0xFF9AA0A6.toInt() else 0xFF80868B.toInt()))
+        trackTintList = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(accentColor(), if (isDark()) 0xFF3C4043.toInt() else 0xFFDADCE0.toInt()))
         setOnCheckedChangeListener { _, v -> onChange(v) }
     }
 
-    /** 目盛りつきのつまみ。値は min..max を step 刻み */
+    /** 目盛りつきのつまみ。値は min..max を step 刻み。見出しの右に値をピルで出す */
     private fun slider(label: String, unit: String, min: Int, max: Int, step: Int, value: Int, onChange: (Int) -> Unit): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val t = text("", 14f, secondary = true)
-        fun show(v: Int) { t.text = "$label  $v$unit" }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(text(label, 15f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val pill = text("", 14f, bold = true).apply {
+            setTextColor(accentColor())
+            background = rounded(tileColor(), 14)
+            setPadding(px(12), px(4), px(12), px(4))
+        }
+        head.addView(pill)
+        fun show(v: Int) { pill.text = "$v$unit" }
         show(value)
-        box.addView(t)
-        box.addView(SeekBar(this).apply {
+        box.addView(head)
+        box.addView(seekBar().apply {
+            contentDescription = label
             this.max = (max - min) / step
             progress = (value - min) / step
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -1073,26 +1306,9 @@ class MainActivity : Activity() {
         return box
     }
 
-    /**
-     * 選ぶ部品。横 1 列に収まるときは横、収まらないときは縦に並べる。横のままだと幅の狭い画面で後ろの選択肢が押し縮められ、
-     * 字が欠けたり縦に潰れたりした (ユーザー 2026-11-26「低画素なスマホで表示すると埋もれる文字がかなり多い」)
-     */
-    private fun radios(labels: List<String>, selected: Int, onPick: (Int) -> Unit) = RadioGroup(this).apply {
-        val buttons = labels.mapIndexed { i, l ->
-            RadioButton(this@MainActivity).apply {
-                id = View.generateViewId()
-                text = l
-                isChecked = i == selected
-                setPadding(0, 0, px(12), 0)
-                setOnClickListener { onPick(i) }
-            }
-        }
-        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        val need = buttons.sumOf { it.measure(free, free); it.measuredWidth }
-        val room = resources.displayMetrics.widthPixels - col.paddingLeft - col.paddingRight - px(40)   // カードの中でも収まるように
-        orientation = if (need <= room) RadioGroup.HORIZONTAL else RadioGroup.VERTICAL
-        for (b in buttons) addView(b)
-    }
+    /** 選ぶ部品: 札 (チップ) を横に並べて1つ選ぶ。はみ出すときは横に送れる */
+    private fun radios(labels: List<String>, selected: Int, onPick: (Int) -> Unit): View =
+        chipGroup(labels, selected, onPick)
 
     companion object {
         private const val REQ_MIC = 41

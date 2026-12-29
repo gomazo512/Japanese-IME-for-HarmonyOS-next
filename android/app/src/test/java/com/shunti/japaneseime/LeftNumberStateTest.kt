@@ -50,7 +50,7 @@ class LeftNumberStateTest {
     }
 
     @Test fun cycleNormalWhenInactive() {
-        // numericPad ON: かな→英字→数字パッド→かな
+        // numericPad ON: かな→英字→数字段 (分割時は?123配列、非分割時は数字パッド) →かな
         assertEquals(LeftNumberState.CycleMode.ALPHA, LeftNumberState.cycleTarget(LeftNumberState.CycleMode.KANA, true, false))
         assertEquals(LeftNumberState.CycleMode.NUMERIC, LeftNumberState.cycleTarget(LeftNumberState.CycleMode.ALPHA, true, false))
         assertEquals(LeftNumberState.CycleMode.KANA, LeftNumberState.cycleTarget(LeftNumberState.CycleMode.NUMERIC, true, false))
@@ -59,33 +59,21 @@ class LeftNumberStateTest {
         assertEquals(LeftNumberState.CycleMode.KANA, LeftNumberState.cycleTarget(LeftNumberState.CycleMode.ALPHA, false, false))
     }
 
-    @Test fun cycleQwertyModeKeyIsTwoState() {
-        // QWERTYの「あA/Aあ」は数字段を含まない (includeNumeric=false)。
-        // numericPad ON・分割時でも英字からかなへ直接戻り、?123配列が出ない (2026-12-29不具合)
-        for (numericPad in listOf(true, false)) {
-            for (leftNumberActive in listOf(true, false)) {
-                assertEquals(
-                    LeftNumberState.CycleMode.ALPHA,
-                    LeftNumberState.cycleTarget(LeftNumberState.CycleMode.KANA, numericPad, leftNumberActive, includeNumeric = false),
-                )
-                assertEquals(
-                    LeftNumberState.CycleMode.KANA,
-                    LeftNumberState.cycleTarget(LeftNumberState.CycleMode.ALPHA, numericPad, leftNumberActive, includeNumeric = false),
-                )
-                assertEquals(
-                    LeftNumberState.CycleMode.KANA,
-                    LeftNumberState.cycleTarget(LeftNumberState.CycleMode.NUMERIC, numericPad, leftNumberActive, includeNumeric = false),
-                )
-            }
-        }
-    }
-
-    @Test fun cycleIncludesNumericOnlyWithAlphaFlick() {
-        // かな側表示の「1」は、英字フリック「A1あ」から数字段へ進めるときだけ
-        assertTrue(LeftNumberState.cycleIncludesNumeric(numericPad = true, alphaLayoutQwerty = false))
-        assertFalse(LeftNumberState.cycleIncludesNumeric(numericPad = true, alphaLayoutQwerty = true))
-        assertFalse(LeftNumberState.cycleIncludesNumeric(numericPad = false, alphaLayoutQwerty = false))
-        assertFalse(LeftNumberState.cycleIncludesNumeric(numericPad = false, alphaLayoutQwerty = true))
+    @Test fun modeKeyLabelShowsOneOnlyWhenSettingOn() {
+        // 設定ON: あA1/A1あ 表示で、トグルで数字段 (分割時は?123配列) へ進む (和之さん指示 2026-12-29)。
+        // 英字の配列 (QWERTY/フリック) によらず同じ表示・同じ循環
+        assertEquals("あA1", LeftNumberState.modeKeyLabel(kana = true, numericPad = true))
+        assertEquals("A1あ", LeftNumberState.modeKeyLabel(kana = false, numericPad = true))
+        // 設定OFF: 1を書かず、かな⇔英字の2状態
+        assertEquals("あA", LeftNumberState.modeKeyLabel(kana = true, numericPad = false))
+        assertEquals("Aあ", LeftNumberState.modeKeyLabel(kana = false, numericPad = false))
+        // GODANは英字が小文字
+        assertEquals("あa1", LeftNumberState.modeKeyLabel(kana = true, numericPad = true, alpha = "a"))
+        assertEquals("あa", LeftNumberState.modeKeyLabel(kana = true, numericPad = false, alpha = "a"))
+        // 分割モードで右かな・左数字キーのときは除く: 設定ONでも 1 を書かず2状態
+        // (英字へ切り替えた後も左数字の状態が残る間は同じ。和之さん追加指示 2026-12-29)
+        assertEquals("あA", LeftNumberState.modeKeyLabel(kana = true, numericPad = true, leftNumberActive = true))
+        assertEquals("Aあ", LeftNumberState.modeKeyLabel(kana = false, numericPad = true, leftNumberActive = true))
     }
 
     @Test fun numericPadReplacedOnlyWhenSplit() {

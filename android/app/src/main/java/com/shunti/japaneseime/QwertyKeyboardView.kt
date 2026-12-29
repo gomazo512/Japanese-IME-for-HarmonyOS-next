@@ -13,7 +13,7 @@ import android.view.View
 
 /**
  * QWERTY のキーボード (HarmonyOS 版 components/KeyboardView.ets)。かなモードではローマ字で打つ。
- * 5 段: 数字 / q〜p / a〜l (かなでは最後に ー) / ⇧ z〜m ⌫ / [あA] [?123] [、] [空白] [。] [確定]。あAはかな⇔英字の2状態だけ。
+ * 5 段: 数字 / q〜p / a〜l (かなでは最後に ー) / ⇧ z〜m ⌫ / [あA1] [?123] [、] [空白] [。] [確定]。モードキーは設定ONで あA1/A1あ の3状態循環 (数字段は分割時?123配列)、OFFで あA/Aあ の2状態。
  * ?123 で数字・記号配列 (4段、SplitGeometry.numSymbolRows) に切り替わり、!?# で記号パレット、あいうで戻る。
  * 非分割?123の左縦列 (演算子と括弧) は縦スクロールでき、ドラッグで括弧が現れる (タップは入力)。
  * 配置の表は Tables (HarmonyOS 版から生成)。描画も当たり判定も自前。
@@ -185,7 +185,7 @@ class QwertyKeyboardView(
                 .map { row -> row.map { Key(it.label, it.action, it.weight, it.hFrac, it.yOffFrac, it.advance, it.scrollColumn) } }
         }
         if (split) {
-            val modeLabel = if (kana) "あA" else "Aあ"
+            val modeLabel = LeftNumberState.modeKeyLabel(kana, h.settings.numericPad, leftNumberActive = h.leftNumberActive)
             val space = if (!kana) "space" else h.spaceLabel("空白")
             return SplitGeometry.qwertySplitRows(kana, modeLabel, space, h.enterLabel(), if (shift == 2) "⇪" else "⇧", gapPercent)
                 .map { row -> row.map { Key(it.label, it.action, it.weight) } }
@@ -193,7 +193,7 @@ class QwertyKeyboardView(
         val r = tables.QWERTY_ROWS
         val row1 = if (kana) r[1] else tables.QWERTY_ROW1_ALPHANUMERIC
         fun letters(l: List<String>) = l.map { Key(it, "char:$it") }
-        val modeLabel = if (kana) "あA" else "Aあ"
+        val modeLabel = LeftNumberState.modeKeyLabel(kana, h.settings.numericPad, leftNumberActive = h.leftNumberActive)
         val space = when {
             !kana -> "space"
             else -> h.spaceLabel("空白")
@@ -425,12 +425,11 @@ class QwertyKeyboardView(
             a == "shift" -> shift = (shift + 1) % 3
             a == "space" -> h.handleSpaceKey()
             a == "enter" -> h.handleEnterKey()
-            a == "mode" -> h.cycleInputMode(includeNumeric = false)   // あA/Aあは2状態だけ (数字・記号は?123キー)
+            a == "mode" -> h.cycleInputMode()   // 設定ONで あA1/A1あ の3状態循環、OFFで2状態
             a == "symbol" -> {
                 h.commitTopCandidate()
                 leftScrollRows = 0f   // 左縦列は先頭 (+-*/) から
-                h.subMode = InputHandler.SubMode.NUMSYMBOL
-                h.updateView()
+                h.openNumSymbol()
             }
             a.startsWith("sym:") -> h.insertSymbol(a.substring(4))   // 括弧は自動組入 (insertText) が効く
             a == "palette" -> {
@@ -438,10 +437,7 @@ class QwertyKeyboardView(
                 h.subMode = InputHandler.SubMode.SYMBOL
                 h.updateView()
             }
-            a == "back" -> {
-                h.subMode = InputHandler.SubMode.KANA
-                h.updateView()
-            }
+            a == "back" -> h.returnToMainLayout()   // あA1循環で入った?123からはかなへ抜ける
         }
     }
 

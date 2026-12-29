@@ -183,8 +183,7 @@ class PaletteView(
             y < barH -> {
                 val i = (x / (width / 9f)).toInt()
                 if (i == 0) {
-                    h.subMode = InputHandler.SubMode.KANA
-                    h.updateView()
+                    h.returnToMainLayout()   // あA1循環の数字段から開いたときはかなへ抜ける
                     return
                 }
                 if (i - 1 < tabs().size) {
@@ -195,8 +194,7 @@ class PaletteView(
             }
             y > height - bottomH -> when ((x / (width / 3f)).toInt()) {
                 0 -> {
-                    h.subMode = InputHandler.SubMode.KANA
-                    h.updateView()
+                    h.returnToMainLayout()   // あA1循環の数字段から開いたときはかなへ抜ける
                     return
                 }
                 1 -> {

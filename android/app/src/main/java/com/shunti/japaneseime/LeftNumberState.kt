@@ -28,16 +28,15 @@ object LeftNumberState {
         if (kanaLayoutFlick) current else false
 
     /**
-     * あA1循環の遷移先。左数字が有効な間 (状態ONかつ分割可能) は かな⇔英字 の2状態だけで、
-     * 数字パッドへ行かない。英字からもかな (左数字) へ直接戻る。
-     * QWERTYの「あA/Aあ」キーも2状態だけ (includeNumeric=false。数字・記号は専用の?123キーで開くため、
-     * Aあで数字段へ進むと表示と食い違う。分割時は数字段の実体が?123配列になり不具合として見えた 2026-12-29)。
-     * それ以外は現行循環 (かな→英字→数字パッドは設定ONのときだけ→かな)。
+     * あA1循環の遷移先。設定「あAキーで数字パッドにも切り替える」がONのときは
+     * かな→英字→数字段→かな の3状態で、英字の配列 (QWERTY/フリック) によらない。
+     * 数字段の実体は分割時は?123配列、非分割時は数字パッド (numericPadReplacedByNumSymbol)。
+     * 設定OFFのときは かな⇔英字 の2状態だけ。
+     * 左数字が有効な間 (状態ONかつ分割可能) も2状態だけで、数字段へ行かない
+     * (左に数字があるため。英字からもかな (左数字) へ直接戻る)。
      */
-    fun cycleTarget(
-        current: CycleMode, numericPad: Boolean, leftNumberActive: Boolean, includeNumeric: Boolean = true,
-    ): CycleMode =
-        if (leftNumberActive || !includeNumeric) {
+    fun cycleTarget(current: CycleMode, numericPad: Boolean, leftNumberActive: Boolean): CycleMode =
+        if (leftNumberActive) {
             when (current) {
                 CycleMode.KANA -> CycleMode.ALPHA
                 CycleMode.ALPHA, CycleMode.NUMERIC -> CycleMode.KANA
@@ -51,12 +50,24 @@ object LeftNumberState {
         }
 
     /**
-     * かな側のモードキー表示に「1」を含めるか (あA1/あa1)。数字段へ進むのは英字フリック画面の
-     * 「A1あ」からだけなので、英字がQWERTY (「Aあ」でかなへ直接戻る) のときは循環に数字段が無く、
-     * 表示も「あA/あa」にする (表示と遷移の一致、2026-12-29)。
+     * モードキーの表示。設定ONのときは循環に数字段が入るので「1」を書く
+     * (かな側 あA1/あa1、英字側 A1あ/a1あ。和之さん指示 2026-12-29)。
+     * 設定OFFのときは「1」を書かない (あA/Aあ、GODANは あa)。
+     * 分割モードで右かな・左数字キーのとき (左数字が有効な間) は除く:
+     * 循環が2状態だけになるので、英字側も含め「1」を書かない (和之さん追加指示 2026-12-29)。
+     * [alpha] は英字の字 (フリック・QWERTYは "A"、GODANは "a")。
      */
-    fun cycleIncludesNumeric(numericPad: Boolean, alphaLayoutQwerty: Boolean): Boolean =
-        numericPad && !alphaLayoutQwerty
+    fun modeKeyLabel(
+        kana: Boolean, numericPad: Boolean, alpha: String = "A", leftNumberActive: Boolean = false,
+    ): String {
+        val includeNumeric = numericPad && !leftNumberActive
+        return when {
+            kana && includeNumeric -> "あ${alpha}1"
+            kana -> "あ$alpha"
+            includeNumeric -> "${alpha}1あ"
+            else -> "${alpha}あ"
+        }
+    }
 
     /**
      * 数字パッドを ?123 の数字・記号配列に置き換えるか。分割が効く画面では数字パッド

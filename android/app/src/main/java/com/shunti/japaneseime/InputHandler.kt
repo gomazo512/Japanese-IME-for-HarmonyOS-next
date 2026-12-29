@@ -55,6 +55,10 @@ class InputHandler(
         private set
     // 分割が効く画面かどうかは KkcIme が画面幅・設定から決めて渡す (applyEffectiveWidth・render)
     private var leftNumberEligible = false
+    // あA1循環で数字段 (?123配列/数字パッド) に入ったか。?123の「あいう」や記号パレットから
+    // 戻るとき、循環の続きとしてかなへ抜けるために覚える (?123キーや数値欄から入ったときは
+    // 従来どおり入る前の英字/かなへ戻る)。セッション内のみで永続化しない
+    private var cycleEnteredNumericStage = false
 
     /**
      * 数字キーボードの実体。分割が効く画面では数字パッド (左右に同じ数字が重複する形) を出さず、
@@ -62,6 +66,13 @@ class InputHandler(
      */
     private fun numericSubMode(): SubMode =
         if (LeftNumberState.numericPadReplacedByNumSymbol(leftNumberEligible)) SubMode.NUMSYMBOL else SubMode.NUMERIC
+    /**
+     * 左数字が有効か (状態ONかつ分割が効く画面)。表示中の右かな・左数字だけでなく、
+     * 英字へ切り替えた後も状態は残るため、あA1循環の除外とモードキー表示の「1」除外は
+     * この判定でそろえる (和之さん追加指示 2026-12-29)。
+     */
+    val leftNumberActive: Boolean
+        get() = leftNumber && leftNumberEligible
     /** 左数字を表示しているか (左3列の差し替えの判定) */
     val leftNumberVisible: Boolean
         get() = leftNumber && leftNumberToggleVisible
@@ -320,6 +331,7 @@ class InputHandler(
         if (restarting) host.ic?.finishComposingText()   // 種類だけ変わった欄でも、未確定の字は見えているまま残す
         resetComposition(touchField = !restarting)
         numericField = false
+        cycleEnteredNumericStage = false   // 欄が変わったら循環の途中状態は持ち越さない
         predictions = emptyList()
         hostUndoStack.clear()
         when {
@@ -1265,7 +1277,7 @@ class InputHandler(
         host.render()
     }
 
-    /** あA キー: 日本語 → 英字 (→ 数字パッド。設定でオンのとき) → 日本語 (HarmonyOS 版 cycleInputMode と同じ) */
+    /** あA1キー: 日本語 → 英字 (→ 数字段。設定でオンのとき。分割時は?123配列) → 日本語 */
     // ---------------------------------------------------------------- 文節 (HarmonyOS 版 handleBunsetsu と同じ動き)
     private val bSegs = ArrayList<String>()     // 文節ごとの読み
     private val bChosen = ArrayList<String>()   // 文節ごとの今の表記
@@ -1611,31 +1623,55 @@ class InputHandler(
     }
 
     /**
-     * モードキーでの循環。QWERTYの「あA/Aあ」は includeNumeric=false で かな⇔英字 の2状態だけ
-     * (数字・記号は専用の?123キー。Aあで数字段へ進むと、分割時は?123配列が出てしまう 2026-12-29)。
-     * フリック「あA1」・GODAN「あa1」は従来どおり数字段を含む。
+     * モードキーでの循環。設定「あAキーで数字パッドにも切り替える」がONのときは
+     * かな→英字→数字段→かな の3状態で、表示も あA1/A1あ になる (和之さん指示 2026-12-29)。
+     * 数字段の実体は分割時は?123配列、非分割時は数字パッド。設定OFFのときは かな⇔英字 の2状態。
+     * 左数字が有効な間は設定によらず2状態だけ (左に数字があるため数字段へ行かない)。
      */
-    fun cycleInputMode(includeNumeric: Boolean = true) {
+    fun cycleInputMode() {
         latinWord = ""
         // 入力中の文字は確定しない (英字・数字も続けて足して一緒に変換する: ぱちんこ + CR、2000 + えん)
-        // 左数字が有効な間は かな⇔英字 の2状態だけ (左に数字があるため数字パッドへ行かない)
         // ?123配列 (NUMSYMBOL) は数字段として扱う: 表示中に循環が呼ばれたら同じ?123へ戻らず、かなへ抜ける
         val current = when {
             subMode == SubMode.NUMERIC || subMode == SubMode.NUMSYMBOL -> LeftNumberState.CycleMode.NUMERIC
             inputMode == InputMode.ALPHANUMERIC -> LeftNumberState.CycleMode.ALPHA
             else -> LeftNumberState.CycleMode.KANA
         }
-        when (LeftNumberState.cycleTarget(current, settings.numericPad, leftNumber && leftNumberEligible, includeNumeric)) {
+        when (LeftNumberState.cycleTarget(current, settings.numericPad, leftNumberActive)) {
             LeftNumberState.CycleMode.KANA -> {
                 inputMode = InputMode.HIRAGANA
                 subMode = SubMode.KANA
+                cycleEnteredNumericStage = false
             }
             LeftNumberState.CycleMode.ALPHA -> {
                 inputMode = InputMode.ALPHANUMERIC
                 subMode = SubMode.KANA
+                cycleEnteredNumericStage = false
             }
-            LeftNumberState.CycleMode.NUMERIC -> subMode = numericSubMode()   // 分割時は?123配列
+            LeftNumberState.CycleMode.NUMERIC -> {
+                subMode = numericSubMode()   // 分割時は?123配列、非分割時は数字パッド
+                cycleEnteredNumericStage = true
+            }
         }
+        host.render()
+    }
+
+    /** ?123キーで数字・記号配列を開く。循環で入ったのではないので、戻り先は入る前の英字/かなのまま */
+    fun openNumSymbol() {
+        cycleEnteredNumericStage = false
+        subMode = SubMode.NUMSYMBOL
+        host.render()
+    }
+
+    /**
+     * ?123配列の「あいう」・記号パレットから元の配列へ戻る。
+     * あA1循環で数字段に入っていたときは循環の続きとしてかなへ抜ける
+     * (英字へ戻すと A1あ→?123→英字 の繰り返しになり、かなへ戻れなくなるため)。
+     */
+    fun returnToMainLayout() {
+        if (cycleEnteredNumericStage) inputMode = InputMode.HIRAGANA
+        cycleEnteredNumericStage = false
+        subMode = SubMode.KANA
         host.render()
     }
 

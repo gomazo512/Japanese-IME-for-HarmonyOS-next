@@ -143,11 +143,14 @@ class KeyboardView(
         1 -> "◀"
         2 -> "記号"
         else -> when {
-            // 数字パッドに回さない設定なら 1 は書かない (ユーザー 2026-10-14)
+            // 設定ONで循環に数字段が入るときだけ 1 を書く (あA1/A1あ。和之さん指示 2026-12-29)。
+            // 分割で右かな・左数字キーのときは除く (あA/Aあ)
             h.subMode == InputHandler.SubMode.NUMERIC -> "1あA"
-            h.inputMode == InputHandler.InputMode.ALPHANUMERIC -> if (h.settings.numericPad) "A1あ" else "Aあ"
-            // 英字QWERTYの「Aあ」はかなへ直接戻るため循環に数字段が無く「1」を書かない (2026-12-29)
-            else -> if (LeftNumberState.cycleIncludesNumeric(h.settings.numericPad, h.settings.alphaLayout == "QWERTY")) "あA1" else "あA"
+            else -> LeftNumberState.modeKeyLabel(
+                kana = h.inputMode != InputHandler.InputMode.ALPHANUMERIC,
+                numericPad = h.settings.numericPad,
+                leftNumberActive = h.leftNumberActive,
+            )
         }
     } else when (row) {
         0 -> "⌫"

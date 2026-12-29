@@ -55,9 +55,9 @@ class GodanKeyboardView(
     private fun columns(): List<List<Key>> {
         val enter = h.enterLabel()
         return listOf(
-            // 英字QWERTYの「Aあ」はかなへ直接戻るため、数字段が循環に無いときは「あa」(2026-12-29)
+            // 設定ONで循環に数字段が入るときは「あa1」、OFFのときは「あa」(和之さん指示 2026-12-29)
             listOf(s("↶", "undo"), s("◀", "left"), s("記", "symbol"),
-                s(if (LeftNumberState.cycleIncludesNumeric(h.settings.numericPad, h.settings.alphaLayout == "QWERTY")) "あa1" else "あa", "mode", span = 2)),
+                s(LeftNumberState.modeKeyLabel(kana = true, numericPad = h.settings.numericPad, alpha = "a", leftNumberActive = h.leftNumberActive), "mode", span = 2)),
             listOf(k("A", "r:a", d = "p:1"), k("I", "r:i", d = "p:4"), k("U", "r:u", d = "p:7"), k("E", "r:e"), k("O", "r:o")),
             listOf(k("K", "r:k", u = "r:q", r = "r:g", d = "p:2"), k("S", "r:s", u = "r:j", r = "r:z", d = "p:5"),
                 k("T", "r:t", u = "r:c", r = "r:d", d = "p:8"), k("N", "r:n", l = "p::", r = "p:・", d = "p:0"),

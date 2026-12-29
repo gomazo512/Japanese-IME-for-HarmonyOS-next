@@ -70,6 +70,7 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.FLICK))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.MENU))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.NUMSYMBOL))
         for (m in listOf(SplitGeometry.Mode.GODAN, SplitGeometry.Mode.SYMBOL, SplitGeometry.Mode.EMOJI, SplitGeometry.Mode.VOICE)) {
             assertEquals(m.name, SplitGeometry.EffectiveWidth(100, 50, false), eff(m))
         }
@@ -90,6 +91,11 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.MENU, oneHanded = "right"))
         assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.FLICK, oneHanded = "right"))
         assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.GODAN, oneHanded = "left"))
+        // ?123も片手に寄る (和之さん指示 2026-12-29)。広い画面・狭い画面とも
+        assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "left"))
+        assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right"))
+        assertEquals(SplitGeometry.EffectiveWidth(80, 100, false), eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right", screenWidthDp = 400))
+        assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.NUMSYMBOL, floating = true))
         // QWERTY・記号・絵文字は片手中でも全幅。広い画面で分割ONならQWERTYは分割、分割OFF・狭い画面は全幅のみ
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY, oneHanded = "left"))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY, oneHanded = "right"))
@@ -101,17 +107,19 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.MENU, floating = true))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.QWERTY, floating = true))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false), eff(SplitGeometry.Mode.SYMBOL, floating = true))
-        // 片手幅は35〜100%、フローティング幅は60〜100%で調整でき、範囲外は丸める
+        // 片手幅・フローティング幅は30〜100%で調整でき、範囲外は丸める (下限30%は和之さん指示 2026-12-29)
         assertEquals(SplitGeometry.EffectiveWidth(65, 100, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "right", false, oneHandWidthPercent = 65))
         assertEquals(SplitGeometry.EffectiveWidth(90, 50, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", true, floatWidthPercent = 90))
-        assertEquals(SplitGeometry.EffectiveWidth(35, 0, false),
-            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "left", false, oneHandWidthPercent = 35))
-        assertEquals(SplitGeometry.EffectiveWidth(35, 0, false),
+        assertEquals(SplitGeometry.EffectiveWidth(30, 0, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "left", false, oneHandWidthPercent = 30))
-        assertEquals(SplitGeometry.EffectiveWidth(60, 50, false),
+        assertEquals(SplitGeometry.EffectiveWidth(30, 0, false),
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "left", false, oneHandWidthPercent = 20))
+        assertEquals(SplitGeometry.EffectiveWidth(30, 50, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", true, floatWidthPercent = 30))
+        assertEquals(SplitGeometry.EffectiveWidth(30, 50, false),
+            SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", true, floatWidthPercent = 20))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
             SplitGeometry.effectiveWidth(SplitGeometry.Mode.FLICK, true, 800, "off", true, floatWidthPercent = 120))
     }

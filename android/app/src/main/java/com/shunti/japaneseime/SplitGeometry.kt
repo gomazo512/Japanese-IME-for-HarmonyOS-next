@@ -5,6 +5,7 @@ package com.shunti.japaneseime
  * 有効条件は設定ONかつ画面幅がしきい値 (既定600dp、設定で変更可) 超。優先順位は フローティング ＞ 片手 ＞ 分割。
  * 画面別記憶の画面クラス境界 (600dp) はしきい値と別で固定する (しきい値を変えても記憶が入れ替わらないため)。
  * 非分割かつ片手オフ (フローティング以外) は全モード100%固定。QWERTY・記号・絵文字は片手に対しても常に全幅 (分割条件を満たせばQWERTYは分割)。
+ * ?123 (NUMSYMBOL) は片手に寄る (和之さん指示 2026-12-29)。片手オフで分割条件を満たせば従来どおり分割する。
  * フローティングは窓の移動・大きさ自体に意味があるため全モードで維持する。
  */
 object SplitGeometry {
@@ -16,7 +17,7 @@ object SplitGeometry {
     fun clampSplitMinWidth(dp: Int): Int = dp.coerceIn(SPLIT_MIN_WIDTH_MIN, SPLIT_MIN_WIDTH_MAX)
     const val GAP_DEFAULT_PERCENT = 20   // 中央ギャップ既定 (全幅に対する%、10〜35で可変)
 
-    enum class Mode { FLICK, QWERTY, GODAN, SYMBOL, EMOJI, MENU, VOICE }
+    enum class Mode { FLICK, QWERTY, NUMSYMBOL, GODAN, SYMBOL, EMOJI, MENU, VOICE }
 
     /** 塊の実効幅。widthPercent/offsetPercent は画面に対する%、split はこのモードで左右分割するか */
     data class EffectiveWidth(val widthPercent: Int, val offsetPercent: Int, val split: Boolean)
@@ -41,7 +42,7 @@ object SplitGeometry {
                       splitMinWidthDp: Int = SPLIT_MIN_WIDTH_DP): Boolean =
         splitKeyboard && screenWidthDp > clampSplitMinWidth(splitMinWidthDp) && oneHanded == "off" && !floating
 
-    /** 片手によらず全幅にするモード (Mozkey原則)。⚙メニュー・フリック・GODAN・音声は片手に寄る */
+    /** 片手によらず全幅にするモード (Mozkey原則)。⚙メニュー・フリック・?123・GODAN・音声は片手に寄る */
     fun fullWidthMode(mode: Mode): Boolean =
         mode == Mode.QWERTY || mode == Mode.SYMBOL || mode == Mode.EMOJI
 
@@ -88,9 +89,9 @@ object SplitGeometry {
         }
         if (oneHanded != "off") return EffectiveWidth(oneHandWidthPercent.coerceIn(Settings.ONE_HAND_WIDTH_MIN, 100), if (oneHanded == "left") 0 else 100, false)
         if (splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating, splitMinWidthDp)) {
-            // 分割が効く画面では塊は全幅。左右に分けるのはフリック・⚙メニュー (GODAN・音声は全幅のまま)
+            // 分割が効く画面では塊は全幅。左右に分けるのはフリック・?123・⚙メニュー (GODAN・音声は全幅のまま)
             // 片手・フローティング中は上の分岐で塊ごと寄せ・窓内になるので、メニューもキーボードと同じ側に寄る
-            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.MENU)
+            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.NUMSYMBOL || mode == Mode.MENU)
         }
         // 非分割かつ片手オフは100%固定 (幅調整なし。和之さん指示 2026-12-27)
         return EffectiveWidth(100, 50, false)

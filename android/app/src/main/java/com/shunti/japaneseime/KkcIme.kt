@@ -213,8 +213,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         return when (input.subMode) {
             InputHandler.SubMode.MENU -> SplitGeometry.Mode.MENU
             InputHandler.SubMode.SYMBOL -> SplitGeometry.Mode.SYMBOL
-            // ?123の数字・記号配列はQWERTYと同じ扱い (全幅、分割条件を満たせば分割、片手中も全幅、フローティングは窓内)
-            InputHandler.SubMode.NUMSYMBOL -> SplitGeometry.Mode.QWERTY
+            // ?123の数字・記号配列は片手に寄る (和之さん指示 2026-12-29)。片手オフで分割条件を満たせば分割、フローティングは窓内
+            InputHandler.SubMode.NUMSYMBOL -> SplitGeometry.Mode.NUMSYMBOL
             InputHandler.SubMode.EMOJI -> SplitGeometry.Mode.EMOJI
             InputHandler.SubMode.KANA -> when (layout) {
                 "QWERTY" -> SplitGeometry.Mode.QWERTY
@@ -261,7 +261,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         )
         flick?.leftNumber = input.leftNumberVisible
         flick?.leftNumberToggle = input.leftNumberToggleVisible
-        qwerty?.split = eff.split && currentMode() == SplitGeometry.Mode.QWERTY
+        qwerty?.split = eff.split && (currentMode() == SplitGeometry.Mode.QWERTY || currentMode() == SplitGeometry.Mode.NUMSYMBOL)
         qwerty?.glide = settings.glideEnabled && qwerty?.split != true
         // ⚙メニューも分割時は左右分割。片手・フローティング中は eff.split=false で、塊ごと寄せ・窓内になる
         menu?.split = eff.split && currentMode() == SplitGeometry.Mode.MENU

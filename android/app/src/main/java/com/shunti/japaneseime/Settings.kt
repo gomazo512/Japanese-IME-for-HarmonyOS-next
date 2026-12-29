@@ -39,8 +39,10 @@ class Settings(context: Context) {
         set(v) = p.edit().putInt("theme", v).apply()
 
     /** キーボードの高さ (100 = 標準)。画面×向き別に記憶し、向き別値が無ければ従来の画面別値→共通値へフォールバック */
-    fun heightPercentFor(profile: SizeAdjust.Profile): Int = intFor("heightPercent", profile, 100)
-    fun setHeightPercent(profile: SizeAdjust.Profile, v: Int) = putIntFor("heightPercent", profile, v)
+    fun heightPercentFor(profile: SizeAdjust.Profile): Int =
+        intFor("heightPercent", profile, 100).coerceIn(HEIGHT_MIN, HEIGHT_MAX)
+    fun setHeightPercent(profile: SizeAdjust.Profile, v: Int) =
+        putIntFor("heightPercent", profile, v.coerceIn(HEIGHT_MIN, HEIGHT_MAX))
 
     private fun intFor(base: String, profile: SizeAdjust.Profile, default: Int): Int = SizeAdjust.resolve(
         if (p.contains(SizeAdjust.key(base, profile))) p.getInt(SizeAdjust.key(base, profile), default) else null,
@@ -184,13 +186,13 @@ class Settings(context: Context) {
     fun gapPercentFor(profile: SizeAdjust.Profile): Int = intFor("gapPercent", profile, GAP_DEFAULT).coerceIn(GAP_MIN, GAP_MAX)
     fun setGapPercent(profile: SizeAdjust.Profile, v: Int) = putIntFor("gapPercent", profile, v.coerceIn(GAP_MIN, GAP_MAX))
 
-    /** 片手モードの幅 (35〜100%、既定80%)。画面×向き別記憶 */
+    /** 片手モードの幅 (30〜100%、既定80%)。画面×向き別記憶 */
     fun oneHandWidthPercentFor(profile: SizeAdjust.Profile): Int =
         intFor("oneHandWidthPercent", profile, ONE_HAND_PERCENT).coerceIn(ONE_HAND_WIDTH_MIN, 100)
     fun setOneHandWidthPercent(profile: SizeAdjust.Profile, v: Int) =
         putIntFor("oneHandWidthPercent", profile, v.coerceIn(ONE_HAND_WIDTH_MIN, 100))
 
-    /** フローティングの幅 (60〜100%、既定72%)。画面×向き別記憶 */
+    /** フローティングの幅 (30〜100%、既定72%)。画面×向き別記憶 */
     fun floatWidthPercentFor(profile: SizeAdjust.Profile): Int =
         intFor("floatWidthPercent", profile, FLOAT_PERCENT).coerceIn(WIDTH_MIN, 100)
     fun setFloatWidthPercent(profile: SizeAdjust.Profile, v: Int) =
@@ -292,12 +294,12 @@ class Settings(context: Context) {
     val prefs get() = p
 
     companion object {
-        const val HEIGHT_MIN = 80
+        const val HEIGHT_MIN = 60   // 高さの下限 (%)。和之さん指示 2026-12-29
         const val HEIGHT_MAX = 130
-        const val WIDTH_MIN = 60          // 通常幅・フローティング幅の下限 (%)
-        const val ONE_HAND_WIDTH_MIN = 35 // 片手幅の下限 (%)。通常・フローティングより狭くできる
-        const val ONE_HAND_PERCENT = 80   // 片手モードの幅の既定 (35〜100%で調整可)
-        const val FLOAT_PERCENT = 72      // フローティングの幅の既定 (60〜100%で調整可)
+        const val WIDTH_MIN = 30          // フローティング幅の下限 (%)。和之さん指示 2026-12-29
+        const val ONE_HAND_WIDTH_MIN = 30 // 片手幅の下限 (%)。和之さん指示 2026-12-29
+        const val ONE_HAND_PERCENT = 80   // 片手モードの幅の既定 (30〜100%で調整可)
+        const val FLOAT_PERCENT = 72      // フローティングの幅の既定 (30〜100%で調整可)
         const val GAP_MIN = 10            // 分割ギャップの下限 (%)
         const val GAP_MAX = 35            // 分割ギャップの上限 (%)
         const val GAP_DEFAULT = 20

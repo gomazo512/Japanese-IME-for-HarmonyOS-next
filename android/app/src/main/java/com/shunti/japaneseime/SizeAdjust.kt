@@ -50,8 +50,8 @@ object SizeAdjust {
     enum class WidthHandle { CENTRAL, ONE_HAND, FLOATING, DISABLED_FULL }
 
     /**
-     * 幅ハンドルの意味。フローティング中はフローティング幅 (60〜100%)、片手中の通常モードは片手幅 (35〜100%)。
-     * 片手中でも全幅のQWERTY・記号・絵文字は片手幅にせず、分割有効時のフリック/QWERTYは中央幅 (ギャップ)、
+     * 幅ハンドルの意味。フローティング中はフローティング幅 (30〜100%)、片手中の通常モードは片手幅 (30〜100%)。
+     * 片手中でも全幅のQWERTY・記号・絵文字は片手幅にせず (?123は片手幅)、分割有効時のフリック/QWERTY/?123は中央幅 (ギャップ)、
      * 非分割かつ片手オフは100%固定で無効、
      * QWERTY・記号・絵文字 (全幅固定) と分割画面の非分割モードは無効。
      */
@@ -60,7 +60,7 @@ object SizeAdjust {
         SplitGeometry.fullWidthMode(mode) ->
             if (splitEligible && mode == SplitGeometry.Mode.QWERTY) WidthHandle.CENTRAL else WidthHandle.DISABLED_FULL
         oneHanded != "off" -> WidthHandle.ONE_HAND
-        splitEligible && mode == SplitGeometry.Mode.FLICK -> WidthHandle.CENTRAL
+        splitEligible && (mode == SplitGeometry.Mode.FLICK || mode == SplitGeometry.Mode.NUMSYMBOL) -> WidthHandle.CENTRAL
         splitEligible -> WidthHandle.DISABLED_FULL
         else -> WidthHandle.DISABLED_FULL
     }

@@ -47,12 +47,23 @@ class SizeAdjustTest {
         assertEquals(0.12f, SizeAdjust.resolve(null, null, null, 0.12f))
     }
 
+    @Test fun sizeLowerLimits() {
+        // 高さ下限60%・幅下限30% (和之さん指示 2026-12-29)。調整バーのドラッグもこの範囲で止まる
+        assertEquals(60, Settings.HEIGHT_MIN)
+        assertEquals(30, Settings.WIDTH_MIN)
+        assertEquals(30, Settings.ONE_HAND_WIDTH_MIN)
+        assertEquals(60, SizeAdjust.dragValue(80, -100f, 2f, Settings.HEIGHT_MIN, Settings.HEIGHT_MAX))
+        assertEquals(30, SizeAdjust.dragValue(80, -400f, 4f, Settings.ONE_HAND_WIDTH_MIN, 100))
+        assertEquals(30, SizeAdjust.dragValue(72, -400f, 4f, Settings.WIDTH_MIN, 100))
+    }
+
     @Test fun widthHandleKinds() {
         fun h(mode: SplitGeometry.Mode, split: Boolean = false, one: String = "off", floating: Boolean = false) =
             SizeAdjust.widthHandle(mode, split, one, floating)
         // 分割有効時のフリック/QWERTYは中央幅
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.FLICK, split = true))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true))
+        assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.NUMSYMBOL, split = true))
         // 分割画面でも記号・絵文字・GODANは全幅固定で無効
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.SYMBOL, split = true))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.GODAN, split = true))
@@ -66,6 +77,10 @@ class SizeAdjustTest {
         // 片手中の通常モードは片手幅。全幅モードは片手中でも中央幅 (分割時) か無効 (非分割時)
         assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.FLICK, split = true, one = "left"))
         assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.MENU, one = "right"))
+        // ?123は片手中は片手幅 (和之さん指示 2026-12-29)
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.NUMSYMBOL, split = true, one = "left"))
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.NUMSYMBOL, one = "right"))
+        assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.NUMSYMBOL))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true, one = "right"))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.QWERTY, one = "right"))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.SYMBOL, one = "left"))

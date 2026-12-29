@@ -269,7 +269,7 @@ class QwertyKeyboardView(
         }
         laidOut = out
         drawGlide(canvas)
-        backspaceSlide.draw(canvas, theme, dp, text, height.toFloat())
+        backspaceSlide.draw(canvas, theme, dp, height.toFloat())
     }
 
     private fun keyAt(x: Float, y: Float) = laidOut.firstOrNull { it.second.contains(x, y) }?.first
@@ -312,7 +312,7 @@ class QwertyKeyboardView(
                     "del" -> {
                         // ⌫長押しスライド。短押しは離した時点で通常の⌫、長押し中は繰り返し削除しない
                         val r = laidOut.firstOrNull { it.first === pressed }?.second
-                        if (r != null) backspaceSlide.down(e.getX(i), e.getY(i), r.centerX(), r.centerY(), r.width(), r.height())
+                        if (r != null) backspaceSlide.down(e.getX(i), e.getY(i), r.centerX(), r.centerY(), r.width(), r.height(), height.toFloat())
                     }
                     "left" -> startRepeat { h.handleCursorLeft() }
                     "right" -> startRepeat { h.handleCursorRight() }

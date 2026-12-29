@@ -136,7 +136,7 @@ class PaletteView(
             canvas.drawRoundRect(rect, 8 * dp, 8 * dp, paint)
             drawText(canvas, s, i * bw + bw / 2, by, 15f)
         }
-        backspaceSlide.draw(canvas, theme, dp, text, height.toFloat())
+        backspaceSlide.draw(canvas, theme, dp, height.toFloat())
     }
 
     private fun drawText(canvas: Canvas, s: String, x: Float, y: Float, sp: Float) {
@@ -153,7 +153,7 @@ class PaletteView(
                 // 下段右の⌫: 長押しスライドの受け付け (セルは下段の高さで数える)
                 if (e.y > height - bottomH && e.x > width * 2 / 3f) {
                     val bw = width / 3f
-                    backspaceSlide.down(e.x, e.y, 2.5f * bw, height - bottomH / 2, bottomH, bottomH)
+                    backspaceSlide.down(e.x, e.y, 2.5f * bw, height - bottomH / 2, bottomH, bottomH, height.toFloat())
                 }
                 vt?.recycle()
                 vt = android.view.VelocityTracker.obtain().also { it.addMovement(e) }

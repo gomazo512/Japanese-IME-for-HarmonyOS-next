@@ -139,7 +139,7 @@ class GodanKeyboardView(
                 r += key.span
             }
         }
-        backspaceSlide.draw(canvas, theme, dp, big, height.toFloat())
+        backspaceSlide.draw(canvas, theme, dp, height.toFloat())
     }
 
     private fun label(act: String) = when {
@@ -171,7 +171,7 @@ class GodanKeyboardView(
                         // ⌫長押しスライド。短押しは離した時点で通常の⌫、長押し中は繰り返し削除しない
                         val w = colW()
                         val rh = rowH()
-                        backspaceSlide.down(e.getX(i), e.getY(i), 4.5f * w, 2 * dp + rh / 2, w, rh)
+                        backspaceSlide.down(e.getX(i), e.getY(i), 4.5f * w, 2 * dp + rh / 2, w, rh, height.toFloat())
                     }
                     "left" -> startRepeat { h.handleCursorLeft() }
                     "right" -> startRepeat { h.handleCursorRight() }

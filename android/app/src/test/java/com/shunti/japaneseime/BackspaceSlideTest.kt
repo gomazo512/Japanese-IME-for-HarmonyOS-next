@@ -30,6 +30,25 @@ class BackspaceSlideTest {
         assertEquals(BackspaceSlide.Zone.NONE, zone(0f, 40f))
     }
 
+    @Test fun zonesWhenUpCellsBelow() {
+        // 右削除セルを下側へ開いたときは、指も下へ滑らせる (表示と判定を一致させる)
+        fun zoneBelow(dx: Float, dy: Float) =
+            BackspaceSlide.zone(dx, dy, keyW = 60f, keyH = 50f, upCellsBelow = true)
+        assertEquals(BackspaceSlide.Zone.CENTER, zoneBelow(0f, 0f))
+        assertEquals(BackspaceSlide.Zone.UP_FORWARD, zoneBelow(0f, 26f))
+        assertEquals(BackspaceSlide.Zone.UP_FORWARD, zoneBelow(0f, 50f))
+        assertEquals(BackspaceSlide.Zone.UP_ALL, zoneBelow(0f, 76f))
+        assertEquals(BackspaceSlide.Zone.UP_ALL, zoneBelow(0f, 150f))
+        // 上へ滑らせたら対象外 (反対側)
+        assertEquals(BackspaceSlide.Zone.NONE, zoneBelow(0f, -40f))
+        // 左は従来どおり。斜め下左は進み具合の大きい方
+        assertEquals(BackspaceSlide.Zone.LEFT_WORD, zoneBelow(-60f, 0f))
+        assertEquals(BackspaceSlide.Zone.LEFT_ALL, zoneBelow(-91f, 0f))
+        assertEquals(BackspaceSlide.Zone.LEFT_WORD, zoneBelow(-60f, 30f))
+        assertEquals(BackspaceSlide.Zone.UP_FORWARD, zoneBelow(-30f, 50f))
+        assertEquals(BackspaceSlide.Zone.NONE, zoneBelow(40f, 0f))
+    }
+
     @Test fun upCellsBelowOnlyWhenTopRow() {
         // キー高50・4段 (高さ200)。最上段の中心25では上2セルが収まらず下へ開く
         assertTrue(BackspaceSlide.upCellsBelow(centerY = 25f, keyH = 50f, viewHeight = 200f))

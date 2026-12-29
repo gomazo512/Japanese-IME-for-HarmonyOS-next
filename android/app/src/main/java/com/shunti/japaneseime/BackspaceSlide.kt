@@ -2,6 +2,7 @@ package com.shunti.japaneseime
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -19,8 +20,10 @@ import kotlin.math.abs
  *  - 上: 押している間、カーソル右側を1文字ずつ削除
  *  - もう一段上: カーソル右側を全削除
  *
- * ⌫ が最上段で上2セルが窓の外へ出て見切れる配列では、上方向の2セルだけ
- * 表示を下側へ開く (指の動きは上のまま。選択中のセルはアクセント色で追える)。
+ * ⌫ が最上段で上2セルが窓の外へ出て見切れる配列では、右削除の2セルだけ
+ * 表示を下側へ開き、指の動きも表示に合わせて下へ滑らせる
+ * (表示だけ反転して判定を上のままにすると、下のセルへ滑らせても
+ * 選択されず動作しない。和之さん実機報告 2026-12-29)。
  *
  * 削除の実体と取消記録は InputHandler 側。ここは判定・繰り返し・描画だけ。
  */
@@ -32,13 +35,15 @@ object BackspaceSlide {
      * 隣のセルの中心へ半分以上進んだらそのセル、1.5キー分以上で遠いセル。
      * 斜めのときはキー寸法で割った進み具合の大きい方を取る。右・下は対象外。
      */
-    fun zone(dx: Float, dy: Float, keyW: Float, keyH: Float): Zone {
+    fun zone(dx: Float, dy: Float, keyW: Float, keyH: Float, upCellsBelow: Boolean = false): Zone {
         if (keyW <= 0f || keyH <= 0f) return Zone.CENTER
+        // 右削除セルを下側へ開いているときは、指も下へ滑らせる (判定の上下を反転)
+        val dyEff = if (upCellsBelow) -dy else dy
         val left = -dx / keyW
-        val up = -dy / keyH
+        val up = -dyEff / keyH
         if (left < 0.5f && up < 0.5f) {
-            // 中央セル。右・下へ大きく外れたら対象外 (離しても削除しない)
-            return if (dx / keyW > 0.5f || dy / keyH > 0.5f) Zone.NONE else Zone.CENTER
+            // 中央セル。右・反対側へ大きく外れたら対象外 (離しても削除しない)
+            return if (dx / keyW > 0.5f || dyEff / keyH > 0.5f) Zone.NONE else Zone.CENTER
         }
         return if (left >= up) {
             if (left >= 1.5f) Zone.LEFT_ALL else Zone.LEFT_WORD
@@ -51,7 +56,8 @@ object BackspaceSlide {
      * 上方向の2セルを表示だけ下側へ開くか。
      * 上2セルがこの View の中へ収まらず、下2セルなら収まる場合だけ反転する
      * (フリック・GODAN の最上段 ⌫)。上に収まる配列 (QWERTY・記号パレット) は
-     * 指の向きどおり上へ出す。判定 [zone] は変えないので指は上へ滑らせる。
+     * 指の向きどおり上へ出す。下へ開くときは判定 [zone] の上下も反転し、
+     * 指は表示された下のセルへ滑らせる。
      */
     fun upCellsBelow(centerY: Float, keyH: Float, viewHeight: Float): Boolean {
         if (keyH <= 0f || viewHeight <= 0f) return false
@@ -144,13 +150,16 @@ class BackspaceSlideController(
     private var centerY = 0f
     private var keyW = 0f
     private var keyH = 0f
+    private var upBelow = false   // 右削除セルを下側へ開くか (down 時点で確定)
+    private var lastX = 0f
+    private var lastY = 0f
     private var moved = false   // 長押し前に大きくずれた (離しても削除しない)
     private val timers = Handler(Looper.getMainLooper())
     private var longPress: Runnable? = null
     private var forwardRepeat: Runnable? = null
 
-    /** ⌫ を押した。center/key は ⌫ キーの中心と寸法 (この View の座標) */
-    fun down(x: Float, y: Float, cx: Float, cy: Float, w: Float, hgt: Float) {
+    /** ⌫ を押した。center/key は ⌫ キーの中心と寸法、viewHeight はこの View の高さ (この View の座標) */
+    fun down(x: Float, y: Float, cx: Float, cy: Float, w: Float, hgt: Float, viewHeight: Float = 0f) {
         cancelTimers()
         isDown = true
         armed = false
@@ -162,10 +171,15 @@ class BackspaceSlideController(
         centerY = cy
         keyW = w
         keyH = hgt
+        upBelow = BackspaceSlide.upCellsBelow(cy, hgt, viewHeight)
+        lastX = x
+        lastY = y
         val r = Runnable {
             if (!isDown) return@Runnable
             armed = true
             haptic()
+            // 長押し成立前に既にセルへ滑らせていたら、その位置で選択する
+            applyZone(lastX, lastY)
             invalidate()
         }
         longPress = r
@@ -174,16 +188,25 @@ class BackspaceSlideController(
 
     fun move(x: Float, y: Float) {
         if (!isDown) return
+        lastX = x
+        lastY = y
         if (!armed) {
-            // 長押し前に隣へ滑ったら長押しではない (誤爆防止。離しても削除しない)
             if (abs(x - downX) > keyW * 0.5f || abs(y - downY) > keyH * 0.5f) {
-                moved = true
-                longPress?.let { timers.removeCallbacks(it) }
-                longPress = null
+                moved = true   // 離しても通常の⌫にはしない
+                // スライド先のセルへ向かう動きでは長押しを取り消さない
+                // (成立した時点でその位置を選択する)。対象外へ外れたら取り消す
+                if (BackspaceSlide.zone(x - centerX, y - centerY, keyW, keyH, upBelow) == BackspaceSlide.Zone.NONE) {
+                    longPress?.let { timers.removeCallbacks(it) }
+                    longPress = null
+                }
             }
             return
         }
-        val next = BackspaceSlide.zone(x - centerX, y - centerY, keyW, keyH)
+        applyZone(x, y)
+    }
+
+    private fun applyZone(x: Float, y: Float) {
+        val next = BackspaceSlide.zone(x - centerX, y - centerY, keyW, keyH, upBelow)
         if (next == zone) return
         zone = next
         stopForwardRepeat()
@@ -251,12 +274,14 @@ class BackspaceSlideController(
     }
 
     /**
-     * スライドキーの描画 (画像の形: ⌫ を中心に左2セル・上2セルの L 字)。
+     * スライドキーの描画 (画像の形: ⌫ を中心に左2セル・右削除2セルの L 字)。
      * 選択中のセルはアクセント色。はみ出しは親側でクリッピングを切ってあるが、
-     * IME 窓の外は描けないため、最上段では上2セルだけ下側へ開く
-     * ([BackspaceSlide.upCellsBelow])。近いセルが下1段目、遠いセルが下2段目。
+     * IME 窓の外は描けないため、最上段では右削除2セルだけ下側へ開く
+     * ([BackspaceSlide.upCellsBelow])。近いセルが下1段目、遠いセルが下2段目で、
+     * 指の判定も下向きに反転している。アイコンは文字でなく図形で描く
+     * (右削除は ⌫ を左右反転した形。和之さん指示 2026-12-29)。
      */
-    fun draw(canvas: Canvas, theme: Map<String, Int>, dp: Float, textPaint: Paint, viewHeight: Float) {
+    fun draw(canvas: Canvas, theme: Map<String, Int>, dp: Float, viewHeight: Float) {
         if (!isDown || !armed) return
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -265,7 +290,7 @@ class BackspaceSlideController(
             color = theme.getValue("textSecondary")
         }
         val rect = RectF()
-        val upRow = if (BackspaceSlide.upCellsBelow(centerY, keyH, viewHeight)) 1 else -1
+        val upRow = if (upBelow || BackspaceSlide.upCellsBelow(centerY, keyH, viewHeight)) 1 else -1
         val cells = listOf(
             Triple(BackspaceSlide.Zone.CENTER, 0, 0),
             Triple(BackspaceSlide.Zone.LEFT_WORD, -1, 0),
@@ -281,18 +306,94 @@ class BackspaceSlideController(
             fill.color = theme.getValue(if (selected) "accent" else "specialBg")
             canvas.drawRoundRect(rect, 8 * dp, 8 * dp, fill)
             if (!selected) canvas.drawRoundRect(rect, 8 * dp, 8 * dp, outline)
-            val label = when (z) {
-                BackspaceSlide.Zone.CENTER -> "⌫"
-                BackspaceSlide.Zone.LEFT_WORD -> "◀◀⌫"
-                BackspaceSlide.Zone.LEFT_ALL -> "│◀⌫"
-                BackspaceSlide.Zone.UP_FORWARD -> "⌫▶"
-                BackspaceSlide.Zone.UP_ALL -> "⌫▶│"
-                BackspaceSlide.Zone.NONE -> ""
-            }
-            textPaint.textAlign = Paint.Align.CENTER
-            textPaint.textSize = minOf(keyH * 0.42f, keyW * 0.34f)
-            textPaint.color = theme.getValue(if (selected) "onAccent" else "textPrimary")
-            canvas.drawText(label, cx, cy - (textPaint.descent() + textPaint.ascent()) / 2, textPaint)
+            val iconColor = theme.getValue(if (selected) "onAccent" else "textPrimary")
+            val cellColor = theme.getValue(if (selected) "accent" else "specialBg")
+            drawCellIcon(canvas, z, cx, cy, rect.width(), rect.height(), iconColor, cellColor, dp)
         }
+    }
+
+    /**
+     * セルのアイコンを図形で描く。⌫ の形は左向きの五角形に ×、
+     * カーソル右側の削除はそれを左右反転した右向きの形 (画像のとおり)。
+     * 左の文／単語は二重山括弧＋⌫、左全削除は縦棒＋⌫、
+     * 右全削除は反転⌫＋縦棒を添える。
+     */
+    private fun drawCellIcon(
+        canvas: Canvas, z: BackspaceSlide.Zone, cx: Float, cy: Float,
+        cellW: Float, cellH: Float, iconColor: Int, cellColor: Int, dp: Float,
+    ) {
+        if (z == BackspaceSlide.Zone.NONE) return
+        val mirrored = z == BackspaceSlide.Zone.UP_FORWARD || z == BackspaceSlide.Zone.UP_ALL
+        val extra = z != BackspaceSlide.Zone.CENTER && z != BackspaceSlide.Zone.UP_FORWARD
+        var ih = minOf(cellH * 0.46f, cellW * 0.52f)
+        var bw = ih * 1.35f          // ⌫ 図形の幅
+        var ew = if (extra) ih * 0.62f else 0f   // 山括弧／縦棒の幅
+        var gap = if (extra) ih * 0.20f else 0f
+        val total = bw + ew + gap
+        val budget = cellW * 0.84f
+        if (total > budget && total > 0f) {
+            val s = budget / total
+            ih *= s; bw *= s; ew *= s; gap *= s
+        }
+        val left = cx - (bw + ew + gap) / 2f
+        val shapeLeft = if (mirrored) left else left + ew + gap
+        if (extra) {
+            val ex = if (mirrored) left + bw + gap else left
+            val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = maxOf(1.6f * dp, ih * 0.14f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = iconColor
+            }
+            if (z == BackspaceSlide.Zone.LEFT_WORD) {
+                // 二重山括弧 «
+                for (i in 0..1) {
+                    val x0 = ex + ew * (0.15f + 0.42f * i)
+                    val path = Path().apply {
+                        moveTo(x0 + ew * 0.34f, cy - ih * 0.34f)
+                        lineTo(x0, cy)
+                        lineTo(x0 + ew * 0.34f, cy + ih * 0.34f)
+                    }
+                    canvas.drawPath(path, stroke)
+                }
+            } else {
+                // 縦棒 │ (行頭／行末まで)
+                val bx = ex + ew / 2f
+                canvas.drawLine(bx, cy - ih * 0.42f, bx, cy + ih * 0.42f, stroke)
+            }
+        }
+        // ⌫ 図形 (mirrored のときは左右反転)
+        val top = cy - ih / 2f
+        val bottom = cy + ih / 2f
+        val point = bw * 0.32f
+        val path = Path()
+        if (!mirrored) {
+            path.moveTo(shapeLeft, cy)
+            path.lineTo(shapeLeft + point, top)
+            path.lineTo(shapeLeft + bw, top)
+            path.lineTo(shapeLeft + bw, bottom)
+            path.lineTo(shapeLeft + point, bottom)
+        } else {
+            path.moveTo(shapeLeft + bw, cy)
+            path.lineTo(shapeLeft + bw - point, top)
+            path.lineTo(shapeLeft, top)
+            path.lineTo(shapeLeft, bottom)
+            path.lineTo(shapeLeft + bw - point, bottom)
+        }
+        path.close()
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = iconColor }
+        canvas.drawPath(path, fillPaint)
+        // × は四角い部分の中央に、セルの色で抜く
+        val xcx = shapeLeft + if (mirrored) bw * 0.42f else bw * 0.58f
+        val xr = ih * 0.20f
+        val xStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = maxOf(1.6f * dp, ih * 0.13f)
+            strokeCap = Paint.Cap.ROUND
+            color = cellColor
+        }
+        canvas.drawLine(xcx - xr, cy - xr, xcx + xr, cy + xr, xStroke)
+        canvas.drawLine(xcx - xr, cy + xr, xcx + xr, cy - xr, xStroke)
     }
 }

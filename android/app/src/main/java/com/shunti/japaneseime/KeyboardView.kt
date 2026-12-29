@@ -259,7 +259,7 @@ class KeyboardView(
             }
         }
         if (guide) drawFlickGuide(canvas, w, k)
-        backspaceSlide.draw(canvas, theme, dp, big, height.toFloat())
+        backspaceSlide.draw(canvas, theme, dp, height.toFloat())
     }
 
     /**
@@ -613,7 +613,7 @@ class KeyboardView(
                 // ⌫長押しスライド。短押しは離した時点で通常の⌫、長押し中は繰り返し削除しない
                 val w = colW()
                 val left = width * SplitGeometry.flickColumnLeft(displayCol, split, gapPercent, leftNum)
-                backspaceSlide.down(startX, startY, left + w / 2, 4 * dp + r * rowH + rowH / 2, w, rowH)
+                backspaceSlide.down(startX, startY, left + w / 2, 4 * dp + r * rowH + rowH / 2, w, rowH, height.toFloat())
             }
             (leftSide || isInnerFunc(displayCol)) && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorLeft() }
             rightSide && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorRight() }

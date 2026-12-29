@@ -122,8 +122,9 @@ class SizeAdjustTest {
         assertEquals(130, SizeAdjust.dragValue(100, 200f, 2f, 80, 130))
         assertEquals(80, SizeAdjust.dragValue(100, -200f, 2f, 80, 130))
         assertEquals(100, SizeAdjust.dragValue(100, 0f, 2f, 80, 130))
-        // ギャップ10〜35・幅60〜100
-        assertEquals(35, SizeAdjust.dragValue(20, 100f, 4f, 10, 35))
+        // ギャップ10〜50 (上限50%は和之さん指示 2026-12-29)・幅60〜100
+        assertEquals(50, SizeAdjust.dragValue(20, 400f, 4f, Settings.GAP_MIN, Settings.GAP_MAX))
+        assertEquals(35, SizeAdjust.dragValue(20, 60f, 4f, Settings.GAP_MIN, Settings.GAP_MAX))
         assertEquals(60, SizeAdjust.dragValue(100, -400f, 4f, 60, 100))
     }
 }

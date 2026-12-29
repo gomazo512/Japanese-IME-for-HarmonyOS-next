@@ -59,6 +59,13 @@ class LeftNumberStateTest {
         assertEquals(LeftNumberState.CycleMode.KANA, LeftNumberState.cycleTarget(LeftNumberState.CycleMode.ALPHA, false, false))
     }
 
+    @Test fun numericPadReplacedOnlyWhenSplit() {
+        // 分割が効く画面では数字パッドを出さず?123配列へ (和之さん指示 2026-12-29)
+        assertTrue(LeftNumberState.numericPadReplacedByNumSymbol(splitEligible = true))
+        // 非分割 (カバー画面・片手・フローティング・分割OFF) は従来の数字パッド
+        assertFalse(LeftNumberState.numericPadReplacedByNumSymbol(splitEligible = false))
+    }
+
     @Test fun directCommitConditions() {
         assertFalse(LeftNumberState.directCommit(numericField = false, passwordField = false, typeNullField = false))
         assertTrue(LeftNumberState.directCommit(numericField = true, passwordField = false, typeNullField = false))

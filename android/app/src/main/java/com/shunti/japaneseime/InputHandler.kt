@@ -43,7 +43,7 @@ class InputHandler(
     /** BUNSETSU = 文節ごとに選ぶ (HarmonyOS 版と同じ。読み全体を AI 変換した 1 位の語の区切りで分ける) */
     enum class InputState { IDLE, COMPOSING, SELECTING, BUNSETSU }
     enum class InputMode { HIRAGANA, ALPHANUMERIC }
-    enum class SubMode { KANA, NUMERIC, SYMBOL, EMOJI, MENU, NUMSYMBOL }   // NUMSYMBOL = QWERTYの?123で開く数字・記号配列
+    enum class SubMode { KANA, NUMERIC, SYMBOL, EMOJI, MENU, NUMSYMBOL }   // NUMSYMBOL = ?123の数字・記号配列 (分割時は数字パッドの代わり)
 
     var inputState = InputState.IDLE
         private set
@@ -53,8 +53,15 @@ class InputHandler(
     // 左数字モード (分割かなフリックの左3列を数字表に差し替える。セッション内のみ、永続化しない)
     var leftNumber = false
         private set
-    // 分割が効く画面かどうかは KkcIme が画面幅・設定から決めて渡す (applyEffectiveWidth)
+    // 分割が効く画面かどうかは KkcIme が画面幅・設定から決めて渡す (applyEffectiveWidth・render)
     private var leftNumberEligible = false
+
+    /**
+     * 数字キーボードの実体。分割が効く画面では数字パッド (左右に同じ数字が重複する形) を出さず、
+     * ?123の数字・記号配列に切り替える (和之さん指示 2026-12-29)。非分割では従来の数字パッド。
+     */
+    private fun numericSubMode(): SubMode =
+        if (LeftNumberState.numericPadReplacedByNumSymbol(leftNumberEligible)) SubMode.NUMSYMBOL else SubMode.NUMERIC
     /** 左数字を表示しているか (左3列の差し替えの判定) */
     val leftNumberVisible: Boolean
         get() = leftNumber && leftNumberToggleVisible
@@ -318,7 +325,7 @@ class InputHandler(
         when {
             cls == EditorInfo.TYPE_CLASS_NUMBER || cls == EditorInfo.TYPE_CLASS_PHONE || cls == EditorInfo.TYPE_CLASS_DATETIME -> {
                 inputMode = InputMode.ALPHANUMERIC
-                subMode = SubMode.NUMERIC
+                subMode = numericSubMode()
                 numericField = true
             }
             cls == EditorInfo.TYPE_CLASS_TEXT && variation in ALPHA_VARIATIONS -> {
@@ -1570,10 +1577,15 @@ class InputHandler(
         pushPredictions(text)
     }
 
-    /** 分割が効く画面かと kanaLayout を KkcIme から受け取る。フリック以外へ変えたら左数字はリセット */
+    /**
+     * 分割が効く画面かと kanaLayout を KkcIme から受け取る。フリック以外へ変えたら左数字はリセット。
+     * 数字パッド表示中に分割が効くようになったら (開く・回転・片手解除など) ?123配列へ切り替える。
+     * 逆に分割が効かなくなっても ?123配列のまま (非分割の?123として使える)。
+     */
     fun updateLeftNumberEligible(splitEligible: Boolean) {
         leftNumberEligible = splitEligible
         leftNumber = LeftNumberState.afterKanaLayoutChange(leftNumber, settings.kanaLayout == "FLICK")
+        if (LeftNumberState.numericPadReplacedByNumSymbol(splitEligible) && subMode == SubMode.NUMERIC) subMode = SubMode.NUMSYMBOL
     }
 
     /** ↔キー: 左数字の反転。入力中は↔が゛表示になるため、ここでも無効化する */
@@ -1616,7 +1628,7 @@ class InputHandler(
                 inputMode = InputMode.ALPHANUMERIC
                 subMode = SubMode.KANA
             }
-            LeftNumberState.CycleMode.NUMERIC -> subMode = SubMode.NUMERIC
+            LeftNumberState.CycleMode.NUMERIC -> subMode = numericSubMode()   // 分割時は?123配列
         }
         host.render()
     }

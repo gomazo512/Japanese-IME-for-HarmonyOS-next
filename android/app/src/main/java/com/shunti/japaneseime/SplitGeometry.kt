@@ -15,7 +15,7 @@ object SplitGeometry {
 
     /** しきい値設定を範囲に丸める */
     fun clampSplitMinWidth(dp: Int): Int = dp.coerceIn(SPLIT_MIN_WIDTH_MIN, SPLIT_MIN_WIDTH_MAX)
-    const val GAP_DEFAULT_PERCENT = 20   // 中央ギャップ既定 (全幅に対する%、10〜35で可変)
+    const val GAP_DEFAULT_PERCENT = 20   // 中央ギャップ既定 (全幅に対する%、10〜50で可変)
 
     enum class Mode { FLICK, QWERTY, NUMSYMBOL, GODAN, SYMBOL, EMOJI, MENU, VOICE }
 
@@ -104,8 +104,8 @@ object SplitGeometry {
     private fun gapFraction(gapPercent: Int): Float = gapPercent.coerceIn(Settings.GAP_MIN, Settings.GAP_MAX) / 100f
 
     /**
-     * 左数字時の実効中央幅 (%)。中央ギャップは現行設定 (10〜35%、既定20%) のままで狭めず、
-     * 左右5列化の分はキー幅を狭めて収める。中央幅は30%まで (上限35%の範囲内) 調整できる。
+     * 左数字時の実効中央幅 (%)。中央ギャップは現行設定 (10〜50%、既定20%) のままで狭めず、
+     * 左右5列化の分はキー幅を狭めて収める。
      */
     fun leftNumberGapPercent(gapPercent: Int): Int =
         gapPercent.coerceIn(Settings.GAP_MIN, Settings.GAP_MAX)

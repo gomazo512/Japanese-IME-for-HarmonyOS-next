@@ -150,16 +150,17 @@ class SplitGeometryTest {
         }
     }
 
-    @Test fun leftNumberFiveColumnsAndGapTo30() {
-        // 左数字は左右5列 (表示列0..9)。中央ギャップは現行設定 (10〜35%) のまま狭めず、
-        // キー幅を狭めて収める。中央幅は30%まで調整できる
+    @Test fun leftNumberFiveColumnsAndGapTo50() {
+        // 左数字は左右5列 (表示列0..9)。中央ギャップは現行設定 (10〜50%) のまま狭めず、
+        // キー幅を狭めて収める (上限50%は和之さん指示 2026-12-29)
+        assertEquals(50, Settings.GAP_MAX)
         assertEquals(10, SplitGeometry.leftNumberGapPercent(10))
         assertEquals(20, SplitGeometry.leftNumberGapPercent(20))
         assertEquals(30, SplitGeometry.leftNumberGapPercent(30))
-        assertEquals(35, SplitGeometry.leftNumberGapPercent(35))
+        assertEquals(50, SplitGeometry.leftNumberGapPercent(50))
         assertEquals(10, SplitGeometry.leftNumberGapPercent(0))
-        assertEquals(35, SplitGeometry.leftNumberGapPercent(99))
-        for (gap in listOf(10, 20, 30, 35)) {
+        assertEquals(50, SplitGeometry.leftNumberGapPercent(99))
+        for (gap in listOf(10, 20, 30, 50)) {
             val g = SplitGeometry.leftNumberGapPercent(gap) / 100f
             val block = (1f - g) / 2f
             // 10列ともギャップを跨がず、左右ブロックは各5列で全幅に収まる
@@ -213,7 +214,7 @@ class SplitGeometryTest {
     }
 
     @Test fun menuSplitGeometry() {
-        for (gap in listOf(10, 20, 35)) {
+        for (gap in listOf(10, 20, 35, 50)) {
             val g = gap / 100f
             val block = (1f - g) / 2f
             assertEquals(block.toDouble(), SplitGeometry.menuBlockWidth(true, gap).toDouble(), 1e-6)
@@ -238,7 +239,7 @@ class SplitGeometryTest {
     }
 
     @Test fun gapVariableGeometry() {
-        for (gap in listOf(10, 20, 35)) {
+        for (gap in listOf(10, 20, 35, 50)) {
             val g = gap / 100f
             val block = (1f - g) / 2f
             // フリック: 左右ブロック境界とギャップ中央はデッドゾーン、列はギャップを跨がない
@@ -267,7 +268,7 @@ class SplitGeometryTest {
 
     @Test fun numSymbolRowsSplitAndNonSplit() {
         // 分割 (画像2枚目): 左 -+*/ (){} √π×÷、右 123% 456= 789⌫、下段 あいう , !?# 空白 0 . ⏎
-        for (gap in listOf(10, 20, 35)) {
+        for (gap in listOf(10, 20, 35, 50)) {
             val rows = SplitGeometry.numSymbolRows(true, "␣", "改行", gap)
             assertEquals(4, rows.size)
             val total = SplitGeometry.qwertySplitTotal(gap)

@@ -315,7 +315,7 @@ class MainActivity : Activity() {
         templateSection = col.getChildAt(col.childCount - 1)
         col.addView(text(
             "あA1／あaキーの長押しで一覧を開き、名前を選ぶと本文を貼り付けます (未確定文字がある間は開きません。パスワード欄でも使えます)。" +
-                "枠は10件で、未設定の枠は空欄です。枠を押すと編集でき、編集画面で削除すると未設定に戻ります。",
+                "枠は10件で、未設定の枠は空欄です。枠を押すと編集でき、編集画面で削除すると未設定に戻ります。↑↓で並び替えできます (貼り付け一覧の順も変わります)。",
             13f, secondary = true,
         ))
         val templateCard = card("定型文一覧")
@@ -494,7 +494,7 @@ class MainActivity : Activity() {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
-    /** 定型文の一覧: 10枠全部を出す。未設定は空欄、設定済みは名前と本文の冒頭。押すと編集画面 */
+    /** 定型文の一覧: 10枠全部を出す。未設定は空欄、設定済みは名前と本文の冒頭。枠を押すと編集画面、↑↓で並び替え */
     private fun refreshTemplates() {
         if (!::templateList.isInitialized) return
         val entries = TemplateStore.load(this)
@@ -519,8 +519,29 @@ class MainActivity : Activity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
             row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            // 並び替え: 隣の枠と入れ替えてすぐ保存する (未設定の枠とも入れ替え可)。端では押せない
+            row.addView(moveButton("↑", i, -1, entries.size, e))
+            row.addView(moveButton("↓", i, +1, entries.size, e))
             row.addView(text("›", 18f, secondary = true))
             templateList.addView(row)
+        }
+    }
+
+    /** 定型文の並び替えボタン (↑↓)。押すと隣の枠と入れ替えて保存し、一覧を描き直す */
+    private fun moveButton(label: String, index: Int, delta: Int, count: Int, entry: TemplatePhrases.Entry): View {
+        val movable = index + delta in 0 until count
+        return flatButton(label) {
+            TemplateStore.save(this, TemplatePhrases.moved(TemplateStore.load(this), index, delta))
+            refreshTemplates()
+        }.apply {
+            isEnabled = movable
+            alpha = if (movable) 1f else 0.3f
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(0, 0, 0, 0)
+            contentDescription =
+                (if (entry.isSet) "「${entry.name}」" else "未設定の枠") + if (delta < 0) "を上へ移動" else "を下へ移動"
+            layoutParams = LinearLayout.LayoutParams(px(44), px(44)).apply { leftMargin = px(4) }
         }
     }
 

@@ -43,6 +43,25 @@ class TemplatePhrasesTest {
         assertEquals(slots, TemplatePhrases.cleared(slots, 10))
     }
 
+    @Test fun moveSwapsWithNeighbor() {
+        val slots = TemplatePhrases.normalize(listOf(e("挨拶", "おはよう"), e("住所", "横浜市"), e("署名", "高橋")))
+        // 下へ: 隣と入れ替わり、貼り付け一覧の順も変わる
+        val down = TemplatePhrases.moved(slots, 0, +1)
+        assertEquals(listOf("住所", "挨拶", "署名"), TemplatePhrases.pasteList(down).map { it.name })
+        // 上へ戻すと元どおり
+        assertEquals(slots, TemplatePhrases.moved(down, 1, -1))
+        // 未設定の枠とも入れ替えられる (設定済みが未設定の向こうへ)
+        val past = TemplatePhrases.moved(slots, 2, +1)
+        assertEquals(TemplatePhrases.EMPTY, past[2])
+        assertEquals("署名", past[3].name)
+        assertEquals(listOf("挨拶", "住所", "署名"), TemplatePhrases.pasteList(past).map { it.name })
+        // 端では動かない。範囲外もそのまま
+        assertEquals(slots, TemplatePhrases.moved(slots, 0, -1))
+        assertEquals(slots, TemplatePhrases.moved(slots, 9, +1))
+        assertEquals(slots, TemplatePhrases.moved(slots, 10, -1))
+        assertEquals(slots, TemplatePhrases.moved(slots, -1, +1))
+    }
+
     @Test fun validate() {
         assertNull(TemplatePhrases.validate("挨拶", "おはようございます"))
         assertEquals("名前を入れてください", TemplatePhrases.validate("  ", "本文"))

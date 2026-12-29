@@ -53,6 +53,21 @@ object TemplatePhrases {
     /** 枠 index を未設定に戻した10枠 (削除。枠自体は残る) */
     fun cleared(entries: List<Entry>, index: Int): List<Entry> = replaced(entries, index, EMPTY)
 
+    /**
+     * 並び替え: 枠 index を delta 方向 (上は -1、下は +1) の隣の枠と入れ替えた10枠。
+     * 未設定の枠とも入れ替えられる (設定済みを未設定の向こうへ動かせる)。
+     * 端で動けないとき・範囲外はそのまま。貼り付け一覧の順は枠の順なのでそのまま反映される。
+     */
+    fun moved(entries: List<Entry>, index: Int, delta: Int): List<Entry> {
+        val slots = normalize(entries).toMutableList()
+        val to = index + delta
+        if (index !in slots.indices || to !in slots.indices) return slots
+        val tmp = slots[index]
+        slots[index] = slots[to]
+        slots[to] = tmp
+        return slots
+    }
+
     /** 一覧を開いてよいか (未確定文字がないときだけ。パスワード欄かどうかは問わない) */
     fun canOpen(hasUnconfirmed: Boolean): Boolean = !hasUnconfirmed
 }

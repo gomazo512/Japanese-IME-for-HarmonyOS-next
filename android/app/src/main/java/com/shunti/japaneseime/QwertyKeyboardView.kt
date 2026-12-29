@@ -15,7 +15,7 @@ import android.view.View
  * QWERTY のキーボード (HarmonyOS 版 components/KeyboardView.ets)。かなモードではローマ字で打つ。
  * 5 段: 数字 / q〜p / a〜l (かなでは最後に ー) / ⇧ z〜m ⌫ / [あA1] [?123] [、] [空白] [。] [確定]。モードキーは設定ONで あA1/A1あ の3状態循環 (数字段は分割時?123配列)、OFFで あA/Aあ の2状態。
  * ?123 で数字・記号配列 (4段、SplitGeometry.numSymbolRows) に切り替わり、!?# で記号パレット、あいうで戻る。
- * 設定「?123キーを特殊配列にする」オフのときは、?123でQWERTY枠の記号配列 (5段、
+ * 設定「?123キーを数字パッドにする」オフのときは、?123でQWERTY枠の記号配列 (5段、
  * SplitGeometry.qwertySymbolRows、qwerと⇧は無効) が出て、ABCで戻る。
  * 非分割?123の左縦列 (演算子と括弧) は縦スクロールでき、ドラッグで括弧が現れる (タップは入力)。
  * 配置の表は Tables (HarmonyOS 版から生成)。描画も当たり判定も自前。

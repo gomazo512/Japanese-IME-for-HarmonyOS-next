@@ -140,7 +140,7 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.FLICK, tabletExclude = true))
         assertEquals(SplitGeometry.EffectiveWidth(72, 50, false),
             eff(SplitGeometry.Mode.QWERTY, floating = true, oneHandExclude = true, tabletExclude = true))
-        // ?123 (特殊配列・QWERTY枠記号配列とも同じモード) も同じ扱い
+        // ?123 (数字パッド・QWERTY枠記号配列とも同じモード) も同じ扱い
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, false),
             eff(SplitGeometry.Mode.NUMSYMBOL, oneHanded = "right", screenWidthDp = 400, oneHandExclude = true))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true),
@@ -384,7 +384,7 @@ class SplitGeometryTest {
     }
 
     @Test fun qwertySymbolRowsOffLayout() {
-        // 設定「?123キーを特殊配列にする」オフ: QWERTY枠のまま画像の記号キー、qwerと⇧は無効
+        // 設定「?123キーを数字パッドにする」オフ: QWERTY枠のまま画像の記号キー、qwerと⇧は無効
         val rows = SplitGeometry.qwertySymbolRows(false, kana = false, "A1あ", "space", "改行")
         assertEquals(5, rows.size)
         for (row in rows) assertEquals(10.0, row.sumOf { it.weight.toDouble() }, 1e-6)

@@ -73,6 +73,8 @@ class KeyboardView(
 
     private val timers = Handler(Looper.getMainLooper())
     private var repeating: Runnable? = null
+    // ⌫長押しスライド (左=文/単語・左全削除、上=右1字ずつ・右全削除)
+    private val backspaceSlide = BackspaceSlideController(h, haptic) { invalidate() }
 
     init {
         applyTheme()
@@ -113,10 +115,9 @@ class KeyboardView(
         return grid().getOrNull(r)?.getOrNull(logical - 1)
     }
 
-    /** ↔キーの場所 (右ブロック下段左端。左数字時は内側機能列、通常分割時は゛の重複スロット)。入力中は゛に戻る */
+    /** ↔キーの場所 (右ブロック下段左端。左数字時は内側機能列、通常分割時は゛の重複スロット)。未確定時も↔のまま (和之さん指示 2026-12-29) */
     private fun isToggleSlot(r: Int, displayCol: Int): Boolean =
-        leftNumberToggle && split && r == 3 && displayCol == (if (leftNum) 5 else 4) &&
-            h.inputState == InputHandler.InputState.IDLE
+        leftNumberToggle && split && r == 3 && displayCol == (if (leftNum) 5 else 4)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (rowH * 4 + 8 * dp).toInt())
@@ -137,7 +138,7 @@ class KeyboardView(
         0 -> "取消"
         1 -> "◀"
         2 -> "&"
-        else -> if (h.inputState == InputHandler.InputState.IDLE) "↔" else "゛"
+        else -> "↔"   // 未確定時も両矢印のまま
     } else if (col == 0) when (row) {
         0 -> "取消"
         1 -> "◀"
@@ -208,7 +209,7 @@ class KeyboardView(
                 canvas.drawText(s, cx, cy - (p.descent() + p.ascent()) / 2, p)
                 continue
             }
-            // 中央の字 (押している間はフリックの向きの字)。ターン中は現在の選択。↔スロットは入力中だけ゛に戻る
+            // 中央の字 (押している間はフリックの向きの字)。ターン中は現在の選択。↔スロットは未確定時も↔
             val center = when {
                 isToggleSlot(r, c) -> "↔"
                 active && guide -> keyText(key, 0)   // ガイド表示中は押したキーは根の字のまま (選択はガイド側)
@@ -253,6 +254,7 @@ class KeyboardView(
             }
         }
         if (guide) drawFlickGuide(canvas, w, k)
+        backspaceSlide.draw(canvas, theme, dp, big)
     }
 
     /**
@@ -419,6 +421,10 @@ class KeyboardView(
             }
             MotionEvent.ACTION_MOVE -> {
                 val i = e.findPointerIndex(activeId)
+                if (backspaceSlide.isDown && i >= 0) {
+                    backspaceSlide.move(e.getX(i), e.getY(i))
+                    return true
+                }
                 if (i >= 0) {
                     val d = dir(e.getX(i) - startX, e.getY(i) - startY)
                     if (d != 0) cancelLong()   // 指をずらしたら長押しではない
@@ -443,6 +449,7 @@ class KeyboardView(
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
+                backspaceSlide.cancel()
                 stopRepeat()
                 cancelLong()
                 turn = null
@@ -459,6 +466,18 @@ class KeyboardView(
 
     /** 押している指のキーを確定する (フリックの向きは、その指のいまの位置で決める) */
     private fun release(e: MotionEvent) {
+        if (backspaceSlide.isDown) {
+            backspaceSlide.up()   // 短押しは通常の⌫、長押し後はスライドキーを閉じるだけ
+            stopRepeat()
+            cancelLong()
+            turn = null
+            turnRoot = null
+            trim = emptyList()
+            activeRow = -1
+            activeCol = -1
+            activeId = -1
+            return
+        }
         stopRepeat()
         cancelLong()
         val i = e.findPointerIndex(activeId)
@@ -572,7 +591,7 @@ class KeyboardView(
         timers.postDelayed(r, longMs)
     }
 
-    /** 押した瞬間に動くキー: ⌫ と ◀ ▶ (押し続けると繰り返す)。記号・空白は長押しを待つ */
+    /** 押した瞬間に動くキー: ◀ ▶ (押し続けると繰り返す)。⌫は長押しスライド、記号・空白は長押しを待つ */
     private fun onDown(r: Int, displayCol: Int) {
         longFired = false
         val leftSide = displayCol == 0
@@ -585,7 +604,12 @@ class KeyboardView(
             rightSide && r == 3 -> armEnterLong()   // ⏎長押し: 未確定があれば残りを全部確定
         }
         when {
-            rightSide && r == 0 -> startRepeat(500, 100, 100) { h.handleBackspace() }
+            rightSide && r == 0 -> {
+                // ⌫長押しスライド。短押しは離した時点で通常の⌫、長押し中は繰り返し削除しない
+                val w = colW()
+                val left = width * SplitGeometry.flickColumnLeft(displayCol, split, gapPercent, leftNum)
+                backspaceSlide.down(startX, startY, left + w / 2, 4 * dp + r * rowH + rowH / 2, w, rowH)
+            }
             (leftSide || isInnerFunc(displayCol)) && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorLeft() }
             rightSide && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorRight() }
         }
@@ -598,7 +622,7 @@ class KeyboardView(
             return
         }
         if (isInnerFunc(displayCol)) {
-            // 右ブロック左端の機能列 (Mozkey形): 取消・◀ (押下時リピート)・&・↔ (入力中は゛)
+            // 右ブロック左端の機能列 (Mozkey形): 取消・◀ (押下時リピート)・&・↔ (未確定時も↔で反転できる)
             when (r) {
                 0 -> h.undoLastDeletion()
                 2 -> h.handleLeftNumberKey("&")

@@ -271,7 +271,7 @@ class SplitGeometryTest {
     }
 
     @Test fun numSymbolRowsSplitAndNonSplit() {
-        // 分割 (画像2枚目): 左 -+*/ (){} √π×÷、右 123% 456= 789⌫、下段 あいう , !?# 空白 0 . ⏎
+        // 分割 (画像2枚目): 左 -+*/ (){} @:_#、右 123% 456= 789⌫、下段 あいう , !?# 空白 0 . ⏎
         for (gap in listOf(10, 20, 35, 50)) {
             val rows = SplitGeometry.numSymbolRows(true, "␣", "改行", gap)
             assertEquals(4, rows.size)
@@ -281,7 +281,7 @@ class SplitGeometryTest {
             val labels = rows.map { row -> row.filter { it.action != "gap" }.map { it.label } }
             assertEquals(listOf("-", "+", "*", "/", "1", "2", "3", "%"), labels[0])
             assertEquals(listOf("(", ")", "{", "}", "4", "5", "6", "="), labels[1])
-            assertEquals(listOf("√", "π", "×", "÷", "7", "8", "9", "⌫"), labels[2])
+            assertEquals(listOf("@", ":", "_", "#", "7", "8", "9", "⌫"), labels[2])
             assertEquals(listOf("あいう", ",", "!?#", "␣", "0", ".", "改行"), labels[3])
             val actions = rows.flatten().map { it.action }
             assertTrue("back" in actions && "palette" in actions && "space" in actions && "del" in actions && "enter" in actions)

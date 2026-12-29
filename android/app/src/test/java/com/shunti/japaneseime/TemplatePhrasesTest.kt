@@ -62,6 +62,23 @@ class TemplatePhrasesTest {
         assertEquals(slots, TemplatePhrases.moved(slots, -1, +1))
     }
 
+    @Test fun reorderByLongPressSlide() {
+        val slots = TemplatePhrases.normalize(listOf(e("挨拶", "おはよう"), e("住所", "横浜市"), e("署名", "高橋")))
+        // 先頭を3番目へ: 間の枠がずれて貼り付け一覧の順も変わる
+        val down = TemplatePhrases.reordered(slots, 0, 2)
+        assertEquals(listOf("住所", "署名", "挨拶"), TemplatePhrases.pasteList(down).map { it.name })
+        // 末尾側から先頭へ戻すと元どおり
+        assertEquals(slots, TemplatePhrases.reordered(down, 2, 0))
+        // 未設定の枠の向こうへも移せる
+        val past = TemplatePhrases.reordered(slots, 0, 4)
+        assertEquals("挨拶", past[4].name)
+        assertEquals(listOf("住所", "署名", "挨拶"), TemplatePhrases.pasteList(past).map { it.name })
+        // 同じ位置・範囲外はそのまま
+        assertEquals(slots, TemplatePhrases.reordered(slots, 1, 1))
+        assertEquals(slots, TemplatePhrases.reordered(slots, 0, 10))
+        assertEquals(slots, TemplatePhrases.reordered(slots, -1, 0))
+    }
+
     @Test fun validate() {
         assertNull(TemplatePhrases.validate("挨拶", "おはようございます"))
         assertEquals("名前を入れてください", TemplatePhrases.validate("  ", "本文"))

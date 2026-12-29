@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.text.method.LinkMovementMethod
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
@@ -22,6 +23,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import kotlin.math.roundToInt
 
 /**
  * アプリの画面 = 設定画面。キーボードを使えるようにする手順、試し打ち、振動・見た目・学習の設定、ライセンスなど。
@@ -37,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var dictSection: View
     private lateinit var templateSection: View
     private lateinit var templateList: LinearLayout
+    private val templateRows = ArrayList<View>()   // 定型文の行 (長押しスライド並び替えでずらすため)
     private lateinit var dictReading: EditText
     private lateinit var dictList: LinearLayout
     /** 辞書の一覧で見ているパック: null = すべて、"" = 未収録、それ以外 = そのパック (PC 版の設定と同じ見方。2026-12-26) */
@@ -210,7 +213,7 @@ class MainActivity : Activity() {
         col.addView(slider("長押し判定時間", "ms", SmallSettings.LONG_MIN, SmallSettings.LONG_MAX, 50, settings.longPressMs) {
             settings.longPressMs = it
         }, lp(top = 8))
-        col.addView(text("記号・空白の長押し (片手切替) と、確定キーの長押し (残りを全部確定) の判定時間です。⌫・◀▶ の繰り返し開始は変わりません。", 12f, secondary = true))
+        col.addView(text("記号・空白の長押し (片手切替)、確定キーの長押し (残りを全部確定)、⌫の長押し (スライドキー表示)、定型文のつまみの長押し (並び替え) の判定時間です。◀▶ の繰り返し開始は変わりません。", 12f, secondary = true))
         col.addView(switch("英字の表記違い候補", settings.latinVariants) { settings.latinVariants = it }, lp(top = 8))
         col.addView(text("英字を打つと候補帯に大文字・小文字・全角の形が出て、タップで直前の単語を置き換えます。パスワード・メール・URL の欄では出しません。", 12f, secondary = true))
         col.addView(switch("ターンフリック", settings.turnFlick) { settings.turnFlick = it }, lp(top = 8))
@@ -315,7 +318,7 @@ class MainActivity : Activity() {
         templateSection = col.getChildAt(col.childCount - 1)
         col.addView(text(
             "あA1／あaキーの長押しで一覧を開き、名前を選ぶと本文を貼り付けます (未確定文字がある間は開きません。パスワード欄でも使えます)。" +
-                "枠は10件で、未設定の枠は空欄です。枠を押すと編集でき、編集画面で削除すると未設定に戻ります。↑↓で並び替えできます (貼り付け一覧の順も変わります)。",
+                "枠は10件で、未設定の枠は空欄です。枠を押すと編集でき、編集画面で削除すると未設定に戻ります。右のつまみ (⋮⋮) を長押しして上下にスライドすると並び替えできます (貼り付け一覧の順も変わります)。",
             13f, secondary = true,
         ))
         val templateCard = card("定型文一覧")
@@ -494,11 +497,12 @@ class MainActivity : Activity() {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
-    /** 定型文の一覧: 10枠全部を出す。未設定は空欄、設定済みは名前と本文の冒頭。枠を押すと編集画面、↑↓で並び替え */
+    /** 定型文の一覧: 10枠全部を出す。未設定は空欄、設定済みは名前と本文の冒頭。枠を押すと編集画面、つまみ長押しスライドで並び替え */
     private fun refreshTemplates() {
         if (!::templateList.isInitialized) return
         val entries = TemplateStore.load(this)
         templateList.removeAllViews()
+        templateRows.clear()
         for ((i, e) in entries.withIndex()) {
             if (i > 0) templateList.addView(View(this).apply { setBackgroundColor(themeColor(android.R.attr.colorControlHighlight)) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(1)))
@@ -519,29 +523,98 @@ class MainActivity : Activity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
             row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            // 並び替え: 隣の枠と入れ替えてすぐ保存する (未設定の枠とも入れ替え可)。端では押せない
-            row.addView(moveButton("↑", i, -1, entries.size, e))
-            row.addView(moveButton("↓", i, +1, entries.size, e))
+            // 並び替え用のつまみ (UIでよく見るドラッグハンドル)。長押しして上下にスライドする
+            val handle = text("⋮⋮", 18f, secondary = true).apply {
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = (if (e.isSet) "「${e.name}」" else "未設定の枠") + "の並び替え。長押しして上下にスライド"
+                layoutParams = LinearLayout.LayoutParams(px(44), px(44))
+            }
+            row.addView(handle)
             row.addView(text("›", 18f, secondary = true))
             templateList.addView(row)
+            templateRows.add(row)
+            attachTemplateDrag(handle, row, i)
         }
     }
 
-    /** 定型文の並び替えボタン (↑↓)。押すと隣の枠と入れ替えて保存し、一覧を描き直す */
-    private fun moveButton(label: String, index: Int, delta: Int, count: Int, entry: TemplatePhrases.Entry): View {
-        val movable = index + delta in 0 until count
-        return flatButton(label) {
-            TemplateStore.save(this, TemplatePhrases.moved(TemplateStore.load(this), index, delta))
-            refreshTemplates()
-        }.apply {
-            isEnabled = movable
-            alpha = if (movable) 1f else 0.3f
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(0, 0, 0, 0)
-            contentDescription =
-                (if (entry.isSet) "「${entry.name}」" else "未設定の枠") + if (delta < 0) "を上へ移動" else "を下へ移動"
-            layoutParams = LinearLayout.LayoutParams(px(44), px(44)).apply { leftMargin = px(4) }
+    /**
+     * 定型文の並び替え: つまみ (⋮⋮) を長押しして上下にスライドすると、行が指についてきて
+     * 間の行がずれる。離した位置へ移して保存する (未設定の枠も移せる)。
+     * 長押し前に指をずらしたら一覧のスクロールに譲る。
+     */
+    private fun attachTemplateDrag(handle: View, row: View, index: Int) {
+        var startRawY = 0f
+        var armed = false
+        var target = index
+        var longPress: Runnable? = null
+        fun cancelLong() {
+            longPress?.let { handle.removeCallbacks(it) }
+            longPress = null
+        }
+        handle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawY = event.rawY
+                    armed = false
+                    target = index
+                    val r = Runnable {
+                        armed = true
+                        if (settings.haptic) haptics.tick(settings.hapticStrength)
+                        row.elevation = px(6).toFloat()
+                        row.bringToFront()
+                        // スライド中は親のスクロールに取られないようにする
+                        var parent = row.parent
+                        while (parent != null) {
+                            parent.requestDisallowInterceptTouchEvent(true)
+                            parent = parent.parent
+                        }
+                    }
+                    longPress = r
+                    handle.postDelayed(r, settings.longPressMs.toLong())
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = event.rawY - startRawY
+                    if (!armed) {
+                        if (kotlin.math.abs(dy) > px(10)) cancelLong()   // スクロールに譲る
+                        return@setOnTouchListener true
+                    }
+                    val rowH = row.height.coerceAtLeast(1)
+                    target = (index + (dy / rowH).roundToInt()).coerceIn(0, templateRows.size - 1)
+                    row.translationY = dy.coerceIn(-index * rowH.toFloat(), (templateRows.size - 1 - index) * rowH.toFloat())
+                    for ((j, other) in templateRows.withIndex()) {
+                        if (j == index) continue
+                        other.translationY = when {
+                            target > index && j in (index + 1)..target -> -rowH.toFloat()
+                            target < index && j in target until index -> rowH.toFloat()
+                            else -> 0f
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    cancelLong()
+                    if (armed) {
+                        armed = false
+                        if (target != index) {
+                            TemplateStore.save(this, TemplatePhrases.reordered(TemplateStore.load(this), index, target))
+                        }
+                        refreshTemplates()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    cancelLong()
+                    if (armed) {
+                        armed = false
+                        refreshTemplates()
+                    }
+                    true
+                }
+                else -> false
+            }
         }
     }
 

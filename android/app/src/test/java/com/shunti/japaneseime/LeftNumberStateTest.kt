@@ -17,12 +17,12 @@ class LeftNumberStateTest {
         assertFalse(LeftNumberState.visible(true, true, true, false))   // kanaLayout QWERTY/GODAN
     }
 
-    @Test fun toggleDisabledWhileComposing() {
+    @Test fun toggleAlsoWhileComposing() {
         assertTrue(LeftNumberState.toggled(false, composing = false))
         assertFalse(LeftNumberState.toggled(true, composing = false))
-        // 入力中は↔が゛になり押せない (状態は変わらない)
-        assertFalse(LeftNumberState.toggled(false, composing = true))
-        assertTrue(LeftNumberState.toggled(true, composing = true))
+        // 未確定時も↔表示のまま反転できる
+        assertTrue(LeftNumberState.toggled(false, composing = true))
+        assertFalse(LeftNumberState.toggled(true, composing = true))
     }
 
     @Test fun kanaLayoutChangeResets() {

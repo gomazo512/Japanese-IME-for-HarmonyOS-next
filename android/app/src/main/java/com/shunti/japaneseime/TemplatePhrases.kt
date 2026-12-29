@@ -68,6 +68,18 @@ object TemplatePhrases {
         return slots
     }
 
+    /**
+     * 長押しスライドでの並び替え: 枠 from を枠 to の位置へ移し、間の枠をずらした10枠。
+     * 未設定の枠も移せる。範囲外・同じ位置はそのまま。
+     */
+    fun reordered(entries: List<Entry>, from: Int, to: Int): List<Entry> {
+        val slots = normalize(entries).toMutableList()
+        if (from !in slots.indices || to !in slots.indices || from == to) return slots
+        val entry = slots.removeAt(from)
+        slots.add(to, entry)
+        return slots
+    }
+
     /** 一覧を開いてよいか (未確定文字がないときだけ。パスワード欄かどうかは問わない) */
     fun canOpen(hasUnconfirmed: Boolean): Boolean = !hasUnconfirmed
 }

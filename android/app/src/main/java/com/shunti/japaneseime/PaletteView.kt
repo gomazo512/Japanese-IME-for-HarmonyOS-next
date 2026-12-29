@@ -40,6 +40,8 @@ class PaletteView(
     private var emojiTab = 0
     private var scroll = 0f
 
+    // ⌫長押しスライド (左=文/単語・左全削除、上=右1字ずつ・右全削除)
+    private val backspaceSlide = BackspaceSlideController(h, haptic) { invalidate() }
     private var downX = 0f
     private var downY = 0f
     private var downScroll = 0f
@@ -134,6 +136,7 @@ class PaletteView(
             canvas.drawRoundRect(rect, 8 * dp, 8 * dp, paint)
             drawText(canvas, s, i * bw + bw / 2, by, 15f)
         }
+        backspaceSlide.draw(canvas, theme, dp, text)
     }
 
     private fun drawText(canvas: Canvas, s: String, x: Float, y: Float, sp: Float) {
@@ -147,6 +150,11 @@ class PaletteView(
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 flinger.forceFinished(true)
+                // 下段右の⌫: 長押しスライドの受け付け (セルは下段の高さで数える)
+                if (e.y > height - bottomH && e.x > width * 2 / 3f) {
+                    val bw = width / 3f
+                    backspaceSlide.down(e.x, e.y, 2.5f * bw, height - bottomH / 2, bottomH, bottomH)
+                }
                 vt?.recycle()
                 vt = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
                 downX = e.x
@@ -155,6 +163,10 @@ class PaletteView(
                 dragging = false
             }
             MotionEvent.ACTION_MOVE -> {
+                if (backspaceSlide.isDown) {
+                    backspaceSlide.move(e.x, e.y)
+                    return true
+                }
                 vt?.addMovement(e)
                 if (downY in gridTop()..(gridTop() + gridH()) && abs(e.y - downY) > 10 * dp) dragging = true
                 if (dragging) {
@@ -164,12 +176,24 @@ class PaletteView(
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (backspaceSlide.isDown) {
+                    backspaceSlide.up()   // 短押しは通常の⌫、長押し後はスライドキーを閉じるだけ
+                    vt?.recycle()
+                    vt = null
+                    invalidate()
+                    return true
+                }
                 if (!dragging) tap(e.x, e.y) else vt?.let { t ->
                     t.addMovement(e)
                     t.computeCurrentVelocity(1000)
                     flinger.fling(0, scroll.toInt(), 0, -t.yVelocity.toInt(), 0, 0, 0, maxScroll().toInt())
                     postInvalidateOnAnimation()
                 }
+                vt?.recycle()
+                vt = null
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                backspaceSlide.cancel()
                 vt?.recycle()
                 vt = null
             }

@@ -40,6 +40,8 @@ class GodanKeyboardView(
     private val rect = RectF()
     private val timers = Handler(Looper.getMainLooper())
     private var repeating: Runnable? = null
+    // ⌫長押しスライド (左=文/単語・左全削除、上=右1字ずつ・右全削除)
+    private val backspaceSlide = BackspaceSlideController(h, haptic) { invalidate() }
     private val threshold get() = 22 * dp
 
     /** キー 1 つ: 表示・[タップ, 左, 上, 右, 下] の動作 (無い向きはタップ)・縦に何段ぶんか */
@@ -137,6 +139,7 @@ class GodanKeyboardView(
                 r += key.span
             }
         }
+        backspaceSlide.draw(canvas, theme, dp, big)
     }
 
     private fun label(act: String) = when {
@@ -164,7 +167,12 @@ class GodanKeyboardView(
                 haptic()
                 longFired = false
                 when (activeKey?.acts?.get(0)) {   // 押し続けると繰り返す
-                    "bs" -> startRepeat { h.handleBackspace() }
+                    "bs" -> {
+                        // ⌫長押しスライド。短押しは離した時点で通常の⌫、長押し中は繰り返し削除しない
+                        val w = colW()
+                        val rh = rowH()
+                        backspaceSlide.down(e.getX(i), e.getY(i), 4.5f * w, 2 * dp + rh / 2, w, rh)
+                    }
                     "left" -> startRepeat { h.handleCursorLeft() }
                     "right" -> startRepeat { h.handleCursorRight() }
                     "mode" -> armLong("templates")   // あa1/あa長押しで定型文一覧 (未確定中も取り、離しても循環させない)
@@ -174,6 +182,10 @@ class GodanKeyboardView(
             }
             MotionEvent.ACTION_MOVE -> {
                 val i = e.findPointerIndex(activeId)
+                if (backspaceSlide.isDown && i >= 0) {
+                    backspaceSlide.move(e.getX(i), e.getY(i))
+                    return true
+                }
                 if (i >= 0) {
                     val d = dir(e.getX(i) - downX, e.getY(i) - downY)
                     if (d != 0) cancelLong()
@@ -185,6 +197,7 @@ class GodanKeyboardView(
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
+                backspaceSlide.cancel()
                 stopRepeat()
                 cancelLong()
                 activeKey = null
@@ -197,6 +210,14 @@ class GodanKeyboardView(
 
     /** 押している指のキーを確定する (フリックの向きは、その指のいまの位置で決める) */
     private fun release(e: MotionEvent) {
+        if (backspaceSlide.isDown) {
+            backspaceSlide.up()   // 短押しは通常の⌫、長押し後はスライドキーを閉じるだけ
+            stopRepeat()
+            cancelLong()
+            activeKey = null
+            activeId = -1
+            return
+        }
         stopRepeat()
         cancelLong()
         val key = activeKey

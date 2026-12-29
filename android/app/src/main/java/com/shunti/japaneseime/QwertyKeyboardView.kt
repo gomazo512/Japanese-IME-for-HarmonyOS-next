@@ -62,6 +62,8 @@ class QwertyKeyboardView(
     private var laidOut: List<Pair<Key, RectF>> = emptyList()
     private val timers = Handler(Looper.getMainLooper())
     private var repeating: Runnable? = null
+    // ⌫長押しスライド (左=文/単語・左全削除、上=右1字ずつ・右全削除)
+    private val backspaceSlide = BackspaceSlideController(h, haptic) { invalidate() }
 
     private val kana get() = h.inputMode == InputHandler.InputMode.HIRAGANA
 
@@ -267,6 +269,7 @@ class QwertyKeyboardView(
         }
         laidOut = out
         drawGlide(canvas)
+        backspaceSlide.draw(canvas, theme, dp, text)
     }
 
     private fun keyAt(x: Float, y: Float) = laidOut.firstOrNull { it.second.contains(x, y) }?.first
@@ -306,7 +309,11 @@ class QwertyKeyboardView(
                 haptic()
                 longFired = false
                 when (pressed?.action) {
-                    "del" -> startRepeat { h.handleBackspace() }
+                    "del" -> {
+                        // ⌫長押しスライド。短押しは離した時点で通常の⌫、長押し中は繰り返し削除しない
+                        val r = laidOut.firstOrNull { it.first === pressed }?.second
+                        if (r != null) backspaceSlide.down(e.getX(i), e.getY(i), r.centerX(), r.centerY(), r.width(), r.height())
+                    }
                     "left" -> startRepeat { h.handleCursorLeft() }
                     "right" -> startRepeat { h.handleCursorRight() }
                     "mode" -> armLong("templates")        // あA1/あA長押しで定型文一覧 (未確定中も取り、離しても循環させない)
@@ -317,8 +324,12 @@ class QwertyKeyboardView(
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                // 押したまま隣のキーへずらしたら、離した所のキーにする (打ち間違いを直せる)
                 val i = e.findPointerIndex(activeId)
+                if (backspaceSlide.isDown && i >= 0) {
+                    backspaceSlide.move(e.getX(i), e.getY(i))
+                    return true
+                }
+                // 押したまま隣のキーへずらしたら、離した所のキーにする (打ち間違いを直せる)
                 if (gTrack && i >= 0) {
                     // 途中の点 (履歴) も拾う (速くなぞると 1 回の MOVE に何点も入る)
                     for (hh in 0 until e.historySize) { gPts.add(e.getHistoricalX(i, hh)); gPts.add(e.getHistoricalY(i, hh)) }
@@ -383,6 +394,7 @@ class QwertyKeyboardView(
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
+                backspaceSlide.cancel()
                 if (scrolling) leftScrollRows = SplitGeometry.snapNumSymbolLeftScroll(leftScrollRows)
                 scrollCandidate = false
                 scrolling = false
@@ -401,6 +413,12 @@ class QwertyKeyboardView(
     private fun release() {
         stopRepeat()
         cancelLong()
+        if (backspaceSlide.isDown) {
+            backspaceSlide.up()   // 短押しは通常の⌫、長押し後はスライドキーを閉じるだけ
+            pressed = null
+            activeId = -1
+            return
+        }
         if (!longFired) pressed?.let { press(it) }
         pressed = null
         activeId = -1

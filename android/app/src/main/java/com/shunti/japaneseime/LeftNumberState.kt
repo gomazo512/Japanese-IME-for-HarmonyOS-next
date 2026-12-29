@@ -16,10 +16,10 @@ object LeftNumberState {
     fun visible(splitEligible: Boolean, hiragana: Boolean, subKana: Boolean, kanaLayoutFlick: Boolean): Boolean =
         splitEligible && hiragana && subKana && kanaLayoutFlick
 
-    /** ↔で反転できるか。入力中 (未確定・候補選択・文節) は↔が゛表示になり押せない */
-    fun canToggle(composing: Boolean): Boolean = !composing
+    /** ↔で反転できるか。未確定時も↔表示のまま反転できる (和之さん指示 2026-12-29) */
+    fun canToggle(composing: Boolean): Boolean = true
 
-    /** ↔タップ後の状態。入力中は無効化して現状維持 */
+    /** ↔タップ後の状態。未確定時も反転する */
     fun toggled(current: Boolean, composing: Boolean): Boolean =
         if (canToggle(composing)) !current else current
 

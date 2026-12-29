@@ -255,7 +255,7 @@ object SplitGeometry {
 
     /**
      * QWERTYの「?123」で開く数字・記号配列 (Gboard式、和之さん提示画像 2026-12-27)。
-     * 分割: 左 - + * / (){} √π×÷、右 123% 456= 789⌫、下段 あいう , !?# 空白(中央跨ぎ) 0 . ⏎。
+     * 分割: 左 - + * / (){} @:_#、右 123% 456= 789⌫、下段 あいう , !?# 空白(中央跨ぎ) 0 . ⏎。
      * 非分割: 左縦列 + - * / ( ) (3行分に4キー、縦スクロールで括弧が現れる)、123% / 456␣ / 789⌫、
      * 下段 あいう , !?# 0 = . ⏎。leftScrollRows は左縦列のスクロール量 (行高単位、分割時は無効)。
      * !?# は既存の記号パレット、あいうはQWERTYへ戻る。括弧は自動組入が効く。
@@ -271,7 +271,7 @@ object SplitGeometry {
             return listOf(
                 row("-+*/", listOf(dig("1", col), dig("2", col), dig("3", col), sym("%", col))),
                 row("(){}", listOf(dig("4", col), dig("5", col), dig("6", col), sym("=", col))),
-                row("√π×÷", listOf(dig("7", col), dig("8", col), dig("9", col), KeySpec("⌫", "del", col))),
+                row("@:_#", listOf(dig("7", col), dig("8", col), dig("9", col), KeySpec("⌫", "del", col))),
                 listOf(
                     KeySpec("あいう", "back", 1.5f), sym(",", col), KeySpec("!?#", "palette", col),
                     // 空白が中央ギャップを跨いで差分連動し、0は8の列・.は9の列・⏎は⌫の列に揃える

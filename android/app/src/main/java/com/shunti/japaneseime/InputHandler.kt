@@ -706,6 +706,146 @@ class InputHandler(
         }
     }
 
+    // ---------------------------------------------------------------- ⌫長押しスライドの削除
+    // 左隣=文／単語単位、もう一段左=左側全削除、上=右側を1文字ずつ、もう一段上=右側全削除
+    // (和之さん指示 2026-12-29)。消した分は取消キーで戻せるよう記録する (従来どおり)。
+
+    /** スライド削除の前処理。未確定があれば見えている形で確定してから、確定済みの文を消す */
+    private fun prepareSlideDelete(): Boolean {
+        if (dropIfTaken()) return false
+        dismissPendingInferred()
+        if (pendingEditActive) return true   // 新語追加の編集中は、その欄の中だけを消す
+        if (inputState != InputState.IDLE) commitShown()
+        return host.ic != null
+    }
+
+    /** カーソル前の文／単語単位を消す。消せたら true */
+    fun deleteBeforeWord(): Boolean {
+        if (!prepareSlideDelete()) return false
+        if (pendingEditActive) {
+            val cur = if (pendingEditTarget == "reading") pendingEditReading else pendingEditSurface
+            val n = BackspaceSlide.deleteBeforeUnitLength(cur)
+            if (n == 0) return false
+            if (pendingEditTarget == "reading") pendingEditReading = cur.dropLast(n) else pendingEditSurface = cur.dropLast(n)
+            host.render()
+            return true
+        }
+        val ic = host.ic ?: return false
+        if (deleteSelectionIfAny()) return true
+        val before = ic.getTextBeforeCursor(512, 0)?.toString() ?: return false
+        val n = BackspaceSlide.deleteBeforeUnitLength(before)
+        if (n == 0) return false
+        return deleteBeforeLength(n)
+    }
+
+    /** カーソル左側を全部消す。消せたら true */
+    fun deleteBeforeAll(): Boolean {
+        if (!prepareSlideDelete()) return false
+        if (pendingEditActive) {
+            val cur = if (pendingEditTarget == "reading") pendingEditReading else pendingEditSurface
+            if (cur.isEmpty()) return false
+            if (pendingEditTarget == "reading") pendingEditReading = "" else pendingEditSurface = ""
+            host.render()
+            return true
+        }
+        val ic = host.ic ?: return false
+        deleteSelectionIfAny()
+        // 読める分を少しずつ消して、取消用に全文を控える (長い欄でも一度に読まない)
+        val removed = StringBuilder()
+        var at = cursor()
+        while (true) {
+            val chunk = ic.getTextBeforeCursor(4096, 0)?.toString() ?: break
+            if (chunk.isEmpty()) break
+            ic.deleteSurroundingText(chunk.length, 0)
+            removed.insert(0, chunk)
+            at = cursor()
+            if (chunk.length < 4096) break
+        }
+        if (removed.isEmpty()) return false
+        afterSlideDelete(removed.toString(), at ?: 0, forward = false)
+        return true
+    }
+
+    /** カーソル右側の1文字 (絵文字の合成列も1文字) を消す。消せたら true */
+    fun deleteAfterChar(): Boolean {
+        if (!prepareSlideDelete()) return false
+        if (pendingEditActive) return false   // 編集中の欄は末尾にカーソルがある前提で右側が無い
+        val ic = host.ic ?: return false
+        if (deleteSelectionIfAny()) return true
+        val after = ic.getTextAfterCursor(16, 0)?.toString() ?: return false
+        if (after.isEmpty()) return false
+        val bi = BreakIterator.getCharacterInstance()
+        bi.setText(after)
+        val end = bi.next().coerceIn(1, after.length)
+        return deleteAfterLength(end)
+    }
+
+    /** カーソル右側を全部消す。消せたら true */
+    fun deleteAfterAll(): Boolean {
+        if (!prepareSlideDelete()) return false
+        if (pendingEditActive) return false
+        val ic = host.ic ?: return false
+        deleteSelectionIfAny()
+        val at = cursor()
+        val removed = StringBuilder()
+        while (true) {
+            val chunk = ic.getTextAfterCursor(4096, 0)?.toString() ?: break
+            if (chunk.isEmpty()) break
+            ic.deleteSurroundingText(0, chunk.length)
+            removed.append(chunk)
+            if (chunk.length < 4096) break
+        }
+        if (removed.isEmpty()) return false
+        afterSlideDelete(removed.toString(), at ?: 0, forward = true)
+        return true
+    }
+
+    /** 選択中の文字列があればそれだけ消す (⌫ と同じ)。消したら true */
+    private fun deleteSelectionIfAny(): Boolean {
+        val ic = host.ic ?: return false
+        val sel = ic.getSelectedText(0)
+        if (sel.isNullOrEmpty()) return false
+        val at = cursor()
+        ic.commitText("", 1)
+        afterSlideDelete(sel.toString(), at ?: 0, forward = false)
+        return true
+    }
+
+    private fun deleteBeforeLength(n: Int): Boolean {
+        val ic = host.ic ?: return false
+        val text = ic.getTextBeforeCursor(n, 0)?.toString() ?: return false
+        if (text.isEmpty()) return false
+        val at = cursor()
+        ic.deleteSurroundingText(text.length, 0)
+        afterSlideDelete(text, (at ?: text.length) - text.length, forward = false)
+        return true
+    }
+
+    private fun deleteAfterLength(n: Int): Boolean {
+        val ic = host.ic ?: return false
+        val text = ic.getTextAfterCursor(n, 0)?.toString() ?: return false
+        if (text.isEmpty()) return false
+        val at = cursor()
+        ic.deleteSurroundingText(0, text.length)
+        afterSlideDelete(text, at ?: 0, forward = true)
+        return true
+    }
+
+    /** スライドで消した後の後始末: 取消記録・予測の消去・表示の出し直し */
+    private fun afterSlideDelete(text: String, at: Int, forward: Boolean) {
+        pushHostOp(false, text, at)
+        retype = null
+        if (!forward) {
+            latinWord = ""
+            if (!UnknownWordLearner.truncate()) UnknownWordLearner.abandonRun()
+            // 文の流れも消した分だけ戻す (長い削除は数え直しが重いので作り直す)
+            if (text.length <= 200) repeat(text.length) { SentenceFlow.backspace() } else SentenceFlow.reset()
+        }
+        predictions = emptyList()
+        lastEmailStrip = emptyList()
+        host.render()
+    }
+
     fun handleEnterKey() {
         if (dropIfTaken()) return   // 「確定」のキーが、そのまま送信にならないように
         dismissPendingInferred()
@@ -1620,7 +1760,7 @@ class InputHandler(
         if (LeftNumberState.numericPadReplacedByNumSymbol(splitEligible) && subMode == SubMode.NUMERIC) subMode = SubMode.NUMSYMBOL
     }
 
-    /** ↔キー: 左数字の反転。入力中は↔が゛表示になるため、ここでも無効化する */
+    /** ↔キー: 左数字の反転。未確定時も↔表示のまま反転できる (和之さん指示 2026-12-29) */
     fun toggleLeftNumber() {
         leftNumber = LeftNumberState.toggled(leftNumber, composing = inputState != InputState.IDLE)
         host.render()
@@ -1924,12 +2064,20 @@ class InputHandler(
         if (text.isEmpty() || at < 0) return
         val now = System.currentTimeMillis()
         val last = hostUndoStack.lastOrNull()
-        // ⌫ を続けて押して消した分は 1 回にまとめる (取消キー 1 回で消した語ごと戻る。HarmonyOS 版と同じ、2026-10-14)
-        if (!insert && last != null && last.kind == 1 && last.at == at + text.length && now - last.t < UNDO_MERGE_MS) {
-            last.text = text + last.text
-            last.at = at
-            last.t = now
-            return
+        // ⌫ を続けて押して消した分は 1 回にまとめる (取消キー 1 回で消した語ごと戻る。HarmonyOS 版と同じ、2026-10-14)。
+        // ⌫長押しスライドで右側を続けて消した分 (同じ位置で右へ伸びる) も同じく1回にまとめる
+        if (!insert && last != null && last.kind == 1 && now - last.t < UNDO_MERGE_MS) {
+            if (last.at == at + text.length) {
+                last.text = text + last.text
+                last.at = at
+                last.t = now
+                return
+            }
+            if (last.at == at) {
+                last.text = last.text + text
+                last.t = now
+                return
+            }
         }
         hostUndoStack.add(HostOp(if (insert) 0 else 1, text, at))
         if (hostUndoStack.size > MAX_HOST_UNDO) hostUndoStack.removeAt(0)

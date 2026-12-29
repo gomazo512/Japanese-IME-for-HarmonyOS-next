@@ -228,7 +228,7 @@ class Settings(context: Context) {
         get() = SmallSettings.snapFlick(p.getInt("flickThresholdDp", SmallSettings.FLICK_DEFAULT))
         set(v) = p.edit().putInt("flickThresholdDp", SmallSettings.snapFlick(v)).apply()
 
-    /** 長押し判定時間 (ms、200〜1000・50刻み、既定450 = 現行)。⌫・◀▶のリピート開始遅延は対象外 */
+    /** 長押し判定時間 (ms、200〜1000・50刻み、既定450 = 現行)。◀▶のリピート開始遅延は対象外。⌫長押しスライドと定型文つまみの長押しもこの時間 */
     var longPressMs: Int
         get() = SmallSettings.clampLong(p.getInt("longPressMs", SmallSettings.LONG_DEFAULT))
         set(v) = p.edit().putInt("longPressMs", SmallSettings.clampLong(v)).apply()

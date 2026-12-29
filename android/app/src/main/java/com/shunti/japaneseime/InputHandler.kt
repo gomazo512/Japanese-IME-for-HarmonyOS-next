@@ -43,7 +43,7 @@ class InputHandler(
     /** BUNSETSU = 文節ごとに選ぶ (HarmonyOS 版と同じ。読み全体を AI 変換した 1 位の語の区切りで分ける) */
     enum class InputState { IDLE, COMPOSING, SELECTING, BUNSETSU }
     enum class InputMode { HIRAGANA, ALPHANUMERIC }
-    enum class SubMode { KANA, NUMERIC, SYMBOL, EMOJI, MENU, NUMSYMBOL }   // NUMSYMBOL = ?123の数字・記号配列 (分割時は数字パッドの代わり)
+    enum class SubMode { KANA, NUMERIC, SYMBOL, EMOJI, MENU, NUMSYMBOL, TEMPLATE }   // NUMSYMBOL = ?123の数字・記号配列 (分割時は数字パッドの代わり)、TEMPLATE = 定型文一覧
 
     var inputState = InputState.IDLE
         private set
@@ -740,6 +740,26 @@ class InputHandler(
 
     /** 未確定があるか (⏎長押しを取るかの判定) */
     val hasComposing: Boolean get() = inputState != InputState.IDLE
+
+    /**
+     * 未確定文字があるか (定型文の貼り付け可否)。変換中・選択中だけでなく、
+     * 打ちかけのローマ字と新語追加の編集中も未確定として扱う。
+     * 英字の打ちかけ単語 (latinWord) は確定済みの字なので含めない。
+     */
+    val hasUnconfirmed: Boolean
+        get() = inputState != InputState.IDLE || composingText.isNotEmpty() ||
+            romaji.pending().isNotEmpty() || pendingEditActive
+
+    /**
+     * 定型文を貼り付ける。未確定文字がある間は貼らない (確定もしない)。
+     * パスワード欄でも使える。括弧の自動組入はせず、取消キーで戻せる記録は insertText が付ける。
+     */
+    fun pasteTemplate(text: String): Boolean {
+        if (!TemplatePhrases.canOpen(hasUnconfirmed) || text.isEmpty()) return false
+        latinWord = ""
+        insertText(text, raw = true)
+        return true
+    }
 
     /**
      * ⏎長押し: 未確定の残りを全部確定する (文節の残りも含め1回で)。

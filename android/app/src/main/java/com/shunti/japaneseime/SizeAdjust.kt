@@ -60,7 +60,7 @@ object SizeAdjust {
         SplitGeometry.fullWidthMode(mode) ->
             if (splitEligible && mode == SplitGeometry.Mode.QWERTY) WidthHandle.CENTRAL else WidthHandle.DISABLED_FULL
         oneHanded != "off" -> WidthHandle.ONE_HAND
-        splitEligible && (mode == SplitGeometry.Mode.FLICK || mode == SplitGeometry.Mode.NUMSYMBOL) -> WidthHandle.CENTRAL
+        splitEligible && (mode == SplitGeometry.Mode.FLICK || mode == SplitGeometry.Mode.NUMSYMBOL || mode == SplitGeometry.Mode.TEMPLATE) -> WidthHandle.CENTRAL
         splitEligible -> WidthHandle.DISABLED_FULL
         else -> WidthHandle.DISABLED_FULL
     }

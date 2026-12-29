@@ -71,6 +71,10 @@ class SplitGeometryTest {
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.QWERTY))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.MENU))
         assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.NUMSYMBOL))
+        // 定型文一覧も⚙メニューと同じく分割・片手に寄る (A案)
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, true), eff(SplitGeometry.Mode.TEMPLATE))
+        assertEquals(SplitGeometry.EffectiveWidth(80, 0, false), eff(SplitGeometry.Mode.TEMPLATE, oneHanded = "left"))
+        assertEquals(SplitGeometry.EffectiveWidth(100, 50, false), eff(SplitGeometry.Mode.TEMPLATE, screenWidthDp = 400))
         for (m in listOf(SplitGeometry.Mode.GODAN, SplitGeometry.Mode.SYMBOL, SplitGeometry.Mode.EMOJI, SplitGeometry.Mode.VOICE)) {
             assertEquals(m.name, SplitGeometry.EffectiveWidth(100, 50, false), eff(m))
         }

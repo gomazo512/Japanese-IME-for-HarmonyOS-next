@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var step2: TextView
     private lateinit var scroll: ScrollView
     private lateinit var dictSection: View
+    private lateinit var templateSection: View
+    private lateinit var templateList: LinearLayout
     private lateinit var dictReading: EditText
     private lateinit var dictList: LinearLayout
     /** 辞書の一覧で見ているパック: null = すべて、"" = 未収録、それ以外 = そのパック (PC 版の設定と同じ見方。2026-12-26) */
@@ -86,6 +88,12 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_MIC)
             return
         }
+        // キーボードのメニューの「定型文編集」から来たときは、定型文の一覧 (10件全部) の所へ
+        if (intent?.getStringExtra("section") == "templates") {
+            refreshTemplates()
+            scroll.post { scroll.smoothScrollTo(0, templateSection.top) }
+            return
+        }
         if (intent?.getStringExtra("section") != "dict") return
         scroll.post {
             scroll.smoothScrollTo(0, dictSection.top)
@@ -112,6 +120,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateSteps()
+        refreshTemplates()
         refreshSuppressed()   // キーボードで消した候補を読み直す
     }
 
@@ -301,6 +310,19 @@ class MainActivity : Activity() {
         }, lp(top = 8))
         col.addView(text("候補を2〜3行にすると帯が高くなります。提案の表示と両立します。見た目の変更は、キーボードを次に開いたときに反映されます。", 12f, secondary = true))
 
+        // 定型文 (A案): 枠は10件固定で追加ボタンは無い。未設定は空欄で出し、押すと編集画面になる
+        section("定型文")
+        templateSection = col.getChildAt(col.childCount - 1)
+        col.addView(text(
+            "あA1／あaキーの長押しで一覧を開き、名前を選ぶと本文を貼り付けます (未確定文字がある間は開きません。パスワード欄でも使えます)。" +
+                "枠は10件で、未設定の枠は空欄です。枠を押すと編集でき、編集画面で削除すると未設定に戻ります。",
+            13f, secondary = true,
+        ))
+        val templateCard = card("定型文一覧")
+        templateList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        templateCard.addView(templateList)
+        refreshTemplates()
+
         section("ユーザー辞書")
         dictSection = col.getChildAt(col.childCount - 1)
         col.addView(text(
@@ -470,6 +492,100 @@ class MainActivity : Activity() {
 
     private fun open(url: String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
+    /** 定型文の一覧: 10枠全部を出す。未設定は空欄、設定済みは名前と本文の冒頭。押すと編集画面 */
+    private fun refreshTemplates() {
+        if (!::templateList.isInitialized) return
+        val entries = TemplateStore.load(this)
+        templateList.removeAllViews()
+        for ((i, e) in entries.withIndex()) {
+            if (i > 0) templateList.addView(View(this).apply { setBackgroundColor(themeColor(android.R.attr.colorControlHighlight)) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(1)))
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = px(52)
+                setPadding(px(4), px(6), px(4), px(6))
+                background = selectableBg()
+                isClickable = true
+                setOnClickListener { editTemplate(i) }
+            }
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            // 未設定は名前も本文も空欄のまま (行の高さだけ保つ)
+            texts.addView(text(e.name, 15f, bold = e.isSet))
+            if (e.isSet) texts.addView(text(e.body.replace('\n', ' '), 12f, secondary = true).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(text("›", 18f, secondary = true))
+            templateList.addView(row)
+        }
+    }
+
+    /** 定型文の編集画面: 名前と本文を直して保存、または削除して未設定に戻す */
+    private fun editTemplate(index: Int) {
+        val entry = TemplateStore.load(this).getOrElse(index) { TemplatePhrases.EMPTY }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(8), px(20), px(4))
+        }
+        val nameEdit = EditText(this).apply {
+            hint = "名前 (${TemplatePhrases.NAME_MAX}文字まで)"
+            setSingleLine()
+            setText(entry.name)
+            setSelection(text.length)
+        }
+        val bodyEdit = EditText(this).apply {
+            hint = "本文 (${TemplatePhrases.BODY_MAX}文字まで)"
+            minLines = 5
+            gravity = Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setText(entry.body)
+        }
+        val error = text("", 13f, secondary = true)
+        box.addView(nameEdit)
+        box.addView(bodyEdit, lp(top = 8))
+        box.addView(error)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("定型文を編集")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("保存", null)
+            .setNeutralButton("削除", null)
+            .setNegativeButton("キャンセル", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val err = TemplatePhrases.validate(nameEdit.text.toString(), bodyEdit.text.toString())
+                if (err != null) {
+                    error.text = err
+                    return@setOnClickListener
+                }
+                val entries = TemplatePhrases.replaced(
+                    TemplateStore.load(this), index,
+                    TemplatePhrases.cleaned(nameEdit.text.toString(), bodyEdit.text.toString()),
+                )
+                TemplateStore.save(this, entries)
+                refreshTemplates()
+                dialog.dismiss()
+            }
+            val deleteBtn = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            deleteBtn.isEnabled = entry.isSet || entry.name.isNotEmpty() || entry.body.isNotEmpty()
+            deleteBtn.setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle("定型文を削除")
+                    .setMessage("この枠を未設定に戻します。本文も消えます。")
+                    .setPositiveButton("削除") { _, _ ->
+                        TemplateStore.save(this, TemplatePhrases.cleared(TemplateStore.load(this), index))
+                        refreshTemplates()
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton("やめる", null)
+                    .show()
+            }
+        }
+        dialog.show()
     }
 
     /** 登録した単語の一覧 (新しいものが上。それぞれ削除できる) */

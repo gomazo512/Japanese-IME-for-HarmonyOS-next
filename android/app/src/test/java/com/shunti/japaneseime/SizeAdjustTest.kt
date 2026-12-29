@@ -64,6 +64,8 @@ class SizeAdjustTest {
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.FLICK, split = true))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.QWERTY, split = true))
         assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.NUMSYMBOL, split = true))
+        assertEquals(SizeAdjust.WidthHandle.CENTRAL, h(SplitGeometry.Mode.TEMPLATE, split = true))
+        assertEquals(SizeAdjust.WidthHandle.ONE_HAND, h(SplitGeometry.Mode.TEMPLATE, one = "right"))
         // 分割画面でも記号・絵文字・GODANは全幅固定で無効
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.SYMBOL, split = true))
         assertEquals(SizeAdjust.WidthHandle.DISABLED_FULL, h(SplitGeometry.Mode.GODAN, split = true))

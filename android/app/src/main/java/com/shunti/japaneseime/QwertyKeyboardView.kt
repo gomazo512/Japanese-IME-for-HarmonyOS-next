@@ -24,7 +24,7 @@ class QwertyKeyboardView(
     private val h: InputHandler,
     private val tables: Tables,
     private val haptic: () -> Unit,
-    private val special: (String) -> Unit,   // 長押しの操作 ("onehand-left" / "onehand-right")
+    private val special: (String) -> Unit,   // 長押しの操作 ("onehand-left" / "onehand-right" / "templates")
 ) : View(context) {
 
     var theme: Map<String, Int> = tables.LIGHT_THEME
@@ -309,6 +309,7 @@ class QwertyKeyboardView(
                     "del" -> startRepeat { h.handleBackspace() }
                     "left" -> startRepeat { h.handleCursorLeft() }
                     "right" -> startRepeat { h.handleCursorRight() }
+                    "mode" -> armLong("templates")        // あA1/あA長押しで定型文一覧 (未確定中も取り、離しても循環させない)
                     "symbol" -> armLong("onehand-left")    // 長押しで片手 (左)。もう一度で元に戻る
                     "space" -> armLong("onehand-right")    // 長押しで片手 (右)
                     "enter" -> armEnterLong()   // ⏎長押し: 未確定があれば残りを全部確定

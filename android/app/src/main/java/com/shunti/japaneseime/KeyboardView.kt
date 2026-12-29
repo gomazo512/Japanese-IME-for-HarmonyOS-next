@@ -22,7 +22,7 @@ class KeyboardView(
     private val h: InputHandler,
     private val tables: Tables,
     private val haptic: () -> Unit,
-    private val special: (String) -> Unit,   // 長押しの操作 ("onehand-left" / "onehand-right")
+    private val special: (String) -> Unit,   // 長押しの操作 ("onehand-left" / "onehand-right" / "templates")
 ) : View(context) {
 
     var theme: Map<String, Int> = tables.LIGHT_THEME
@@ -542,7 +542,7 @@ class KeyboardView(
         return changed
     }
 
-    // 長押し: 記号 → 片手 (左)、空白 → 片手 (右)。もう一度で元に戻る (HarmonyOS 版と同じキー)
+    // 長押し: 記号 → 片手 (左)、空白 → 片手 (右)。もう一度で元に戻る (HarmonyOS 版と同じキー)。あA1/あA → 定型文一覧
     private var longFired = false
     private var longPress: Runnable? = null
 
@@ -580,6 +580,8 @@ class KeyboardView(
         when {
             leftSide && r == 2 -> armLong("onehand-left")
             rightSide && r == 2 -> armLong("onehand-right")
+            // あA1/あA長押しで定型文一覧 (数字パッドの1あAは除く。未確定中も長押しを取り、離しても循環させない)
+            leftSide && r == 3 && h.subMode == InputHandler.SubMode.KANA -> armLong("templates")
             rightSide && r == 3 -> armEnterLong()   // ⏎長押し: 未確定があれば残りを全部確定
         }
         when {

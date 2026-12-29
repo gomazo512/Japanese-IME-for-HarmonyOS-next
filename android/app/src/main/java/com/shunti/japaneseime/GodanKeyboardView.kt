@@ -23,6 +23,7 @@ class GodanKeyboardView(
     private val h: InputHandler,
     private val tables: Tables,
     private val haptic: () -> Unit,
+    private val special: (String) -> Unit = {},   // 長押しの操作 ("templates")
 ) : View(context) {
 
     var theme: Map<String, Int> = tables.LIGHT_THEME
@@ -166,6 +167,7 @@ class GodanKeyboardView(
                     "bs" -> startRepeat { h.handleBackspace() }
                     "left" -> startRepeat { h.handleCursorLeft() }
                     "right" -> startRepeat { h.handleCursorRight() }
+                    "mode" -> armLong("templates")   // あa1/あa長押しで定型文一覧 (未確定中も取り、離しても循環させない)
                     "enter" -> armEnterLong()   // ⏎長押し: 未確定があれば残りを全部確定
                 }
                 invalidate()
@@ -231,6 +233,16 @@ class GodanKeyboardView(
 
     private var longFired = false
     private var longPress: Runnable? = null
+
+    private fun armLong(action: String) {
+        val r = Runnable {
+            longFired = true
+            haptic()
+            special(action)
+        }
+        longPress = r
+        timers.postDelayed(r, longMs)
+    }
 
     private fun armEnterLong() {
         if (!h.hasComposing) return

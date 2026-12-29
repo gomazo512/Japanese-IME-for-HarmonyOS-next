@@ -17,7 +17,7 @@ object SplitGeometry {
     fun clampSplitMinWidth(dp: Int): Int = dp.coerceIn(SPLIT_MIN_WIDTH_MIN, SPLIT_MIN_WIDTH_MAX)
     const val GAP_DEFAULT_PERCENT = 20   // 中央ギャップ既定 (全幅に対する%、10〜50で可変)
 
-    enum class Mode { FLICK, QWERTY, NUMSYMBOL, GODAN, SYMBOL, EMOJI, MENU, VOICE }
+    enum class Mode { FLICK, QWERTY, NUMSYMBOL, GODAN, SYMBOL, EMOJI, MENU, VOICE, TEMPLATE }
 
     /** 塊の実効幅。widthPercent/offsetPercent は画面に対する%、split はこのモードで左右分割するか */
     data class EffectiveWidth(val widthPercent: Int, val offsetPercent: Int, val split: Boolean)
@@ -89,9 +89,9 @@ object SplitGeometry {
         }
         if (oneHanded != "off") return EffectiveWidth(oneHandWidthPercent.coerceIn(Settings.ONE_HAND_WIDTH_MIN, 100), if (oneHanded == "left") 0 else 100, false)
         if (splitEligible(splitKeyboard, screenWidthDp, oneHanded, floating, splitMinWidthDp)) {
-            // 分割が効く画面では塊は全幅。左右に分けるのはフリック・?123・⚙メニュー (GODAN・音声は全幅のまま)
+            // 分割が効く画面では塊は全幅。左右に分けるのはフリック・?123・⚙メニュー・定型文一覧 (GODAN・音声は全幅のまま)
             // 片手・フローティング中は上の分岐で塊ごと寄せ・窓内になるので、メニューもキーボードと同じ側に寄る
-            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.NUMSYMBOL || mode == Mode.MENU)
+            return EffectiveWidth(100, 50, mode == Mode.FLICK || mode == Mode.NUMSYMBOL || mode == Mode.MENU || mode == Mode.TEMPLATE)
         }
         // 非分割かつ片手オフは100%固定 (幅調整なし。和之さん指示 2026-12-27)
         return EffectiveWidth(100, 50, false)

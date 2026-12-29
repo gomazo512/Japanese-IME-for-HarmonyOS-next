@@ -32,7 +32,7 @@ import java.util.concurrent.Executors
  * 下にキーボード (フリック / QWERTY / 記号・絵文字の一覧 / メニュー のどれか)。
  * 置き方は 3 通り: 普通 (幅と左右の位置を設定で変えられる)・片手 (左か右に寄せる)・フローティング (画面の上の好きな所)。
  */
-class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePanel.Host {
+class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePanel.Host, TemplatePanelView.Host {
     companion object {
         const val AI_LEARN_FILE = "ai_learn.bin"   // AI学習で育てた中身 (filesDir の中。学習のリセットで消す)
         private const val EXTRA_SENSITIVE = "android.content.extra.IS_SENSITIVE"   // ClipDescription.EXTRA_IS_SENSITIVE (API 33)
@@ -70,6 +70,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private var lastSub: InputHandler.SubMode? = null
     private var menuReturnSub = InputHandler.SubMode.KANA   // ⚙メニューを開く前の配列 (閉じたらここへ戻る)
     private var menu: MenuView? = null
+    private var templateReturnSub = InputHandler.SubMode.KANA   // 定型文一覧を開く前の配列 (閉じたらここへ戻る)
+    private var templatePanel: TemplatePanelView? = null
     private var voicePanel: VoicePanel? = null
     private var root: FrameLayout? = null
     // サイズ調整バー (⚙メニューから開く。ドラッグ中はプレビュー値、離したら画面別に自動保存)
@@ -212,6 +214,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val layout = if (input.inputMode == InputHandler.InputMode.HIRAGANA) settings.kanaLayout else settings.alphaLayout
         return when (input.subMode) {
             InputHandler.SubMode.MENU -> SplitGeometry.Mode.MENU
+            InputHandler.SubMode.TEMPLATE -> SplitGeometry.Mode.TEMPLATE
             InputHandler.SubMode.SYMBOL -> SplitGeometry.Mode.SYMBOL
             // ?123の数字・記号配列は片手に寄る (和之さん指示 2026-12-29)。片手オフで分割条件を満たせば分割、フローティングは窓内
             InputHandler.SubMode.NUMSYMBOL -> SplitGeometry.Mode.NUMSYMBOL
@@ -267,6 +270,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         // ⚙メニューも分割時は左右分割。片手・フローティング中は eff.split=false で、塊ごと寄せ・窓内になる
         menu?.split = eff.split && currentMode() == SplitGeometry.Mode.MENU
         menu?.gapPercent = gapPercent()
+        templatePanel?.split = eff.split && currentMode() == SplitGeometry.Mode.TEMPLATE
+        templatePanel?.gapPercent = gapPercent()
         updateAdjustBar()
         val b = block ?: return
         val screenW = availableWidth()
@@ -346,9 +351,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             it.turnNumbers = settings.turnNumbers
         }
         val qw = QwertyKeyboardView(this, input, tables, ::tick, ::special).also { it.theme = theme; it.totalH = kbH; it.glide = settings.glideEnabled; it.longMs = settings.longPressMs.toLong() }
-        val gd = GodanKeyboardView(this, input, tables, ::tick).also { it.theme = theme; it.totalH = kbH; it.mirror = settings.godanMirror; it.longMs = settings.longPressMs.toLong() }
+        val gd = GodanKeyboardView(this, input, tables, ::tick, ::special).also { it.theme = theme; it.totalH = kbH; it.mirror = settings.godanMirror; it.longMs = settings.longPressMs.toLong() }
         val pal = PaletteView(this, input, tables, recent, ::tick).also { it.theme = theme; it.totalH = kbH }
         val mv = MenuView(this, this, ::tick).also { it.theme = theme; it.totalH = kbH }
+        val tp = TemplatePanelView(this, this, ::tick).also { it.theme = theme; it.totalH = kbH }
         val vp = VoicePanel(this, ::tick).also { it.host = this; it.theme = theme; it.totalH = kbH; it.visibility = View.GONE; it.learn = voiceLearn }
         val frame = FrameLayout(this).apply {
             // フリックガイド (キーの上に出す=オフ) が候補帯・下余白へはみ出して描けるよう
@@ -361,6 +367,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             addView(gd)
             addView(pal)
             addView(mv)
+            addView(tp)
             addView(vp)
         }
         // 候補の帯 (横に動かせる) と、右端の ⚙
@@ -380,7 +387,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 if (input.subMode == InputHandler.SubMode.MENU) {
                     input.subMode = menuReturnSub
                 } else {
-                    menuReturnSub = input.subMode
+                    // 定型文一覧から開いたら、メニューを閉じたとき一覧の前の配列へ戻る
+                    menuReturnSub = if (input.subMode == InputHandler.SubMode.TEMPLATE) templateReturnSub else input.subMode
                     input.subMode = InputHandler.SubMode.MENU
                     menu?.reset()
                 }
@@ -516,6 +524,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         godan = gd
         palette = pal
         menu = mv
+        templatePanel = tp
         voicePanel = vp
         if (voiceShowing && voiceCands.isNotEmpty()) vp.showResult(voiceCands, voice?.tree) else syncVoicePanel()
         block = blk
@@ -715,6 +724,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     /** キーボードだけを隠したとき (ナビゲーションバーの ∨ など)。標準の処理より先に、入力中の文字を確定して状態を空にする */
     override fun onFinishInputView(finishingInput: Boolean) {
         if (!finishingInput) input.onViewHidden()
+        if (input.subMode == InputHandler.SubMode.TEMPLATE) input.subMode = templateReturnSub   // 一覧は持ち越さない
         voice?.cancel()
         voiceCands = emptyList()
         voiceShowing = false
@@ -740,6 +750,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         when (action) {
             "onehand-left" -> toggleOneHanded("left")
             "onehand-right" -> toggleOneHanded("right")
+            "templates" -> openTemplates()
         }
     }
 
@@ -970,6 +981,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun rebuild() {
         // 作り直しても配列は変えない。⚙メニューから片手・フローティングを選んだときは開く前の配列へ戻る
         if (input.subMode == InputHandler.SubMode.MENU) input.subMode = menuReturnSub
+        if (input.subMode == InputHandler.SubMode.TEMPLATE) input.subMode = templateReturnSub
         setInputView(onCreateInputView())
     }
 
@@ -1146,8 +1158,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 it.requestLayout()
             }
         }
-        qwerty?.totalH = kbH; godan?.totalH = kbH; palette?.totalH = kbH; menu?.totalH = kbH; voicePanel?.totalH = kbH
-        for (v in listOf(flick, qwerty, godan, palette, menu, voicePanel)) { v?.requestLayout(); v?.invalidate() }
+        qwerty?.totalH = kbH; godan?.totalH = kbH; palette?.totalH = kbH; menu?.totalH = kbH; templatePanel?.totalH = kbH; voicePanel?.totalH = kbH
+        for (v in listOf(flick, qwerty, godan, palette, menu, templatePanel, voicePanel)) { v?.requestLayout(); v?.invalidate() }
         block?.requestLayout()
     }
 
@@ -1258,9 +1270,40 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     }
 
     override fun closeMenu() {
-        input.subMode = menuReturnSub
+        input.subMode = if (input.subMode == InputHandler.SubMode.TEMPLATE) templateReturnSub else menuReturnSub
         render()
     }
+
+    // ---------------------------------------------------------------- 定型文 (A案)
+    /** あA1/あa長押し: 未確定文字がなければ定型文一覧を開く (パスワード欄でも有効) */
+    private fun openTemplates() {
+        if (!TemplatePhrases.canOpen(input.hasUnconfirmed)) {
+            android.widget.Toast.makeText(this, "未確定文字があるため定型文を貼れません", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (input.subMode != InputHandler.SubMode.TEMPLATE) templateReturnSub = input.subMode
+        templatePanel?.reset()
+        input.subMode = InputHandler.SubMode.TEMPLATE
+        render()
+    }
+
+    override val templateEntries: List<TemplatePhrases.Entry>
+        get() = TemplatePhrases.pasteList(TemplateStore.load(this))   // 編集直後でも最新を読む。未設定は出さない
+
+    override fun pasteTemplate(entry: TemplatePhrases.Entry) {
+        if (!input.pasteTemplate(entry.body)) {
+            android.widget.Toast.makeText(this, "未確定文字があるため定型文を貼れません", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        input.subMode = templateReturnSub
+        render()
+    }
+
+    override fun closeTemplates() {
+        input.subMode = templateReturnSub
+        render()
+    }
+
+    override fun openTemplateEdit() = openApp("templates")
 
     // ---------------------------------------------------------------- InputHandler.Host
     override fun post(r: () -> Unit) {
@@ -1478,6 +1521,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val layout = if (input.inputMode == InputHandler.InputMode.HIRAGANA) settings.kanaLayout else settings.alphaLayout
         val shown: View? = when (sub) {
             InputHandler.SubMode.MENU -> menu
+            InputHandler.SubMode.TEMPLATE -> templatePanel
             InputHandler.SubMode.SYMBOL, InputHandler.SubMode.EMOJI -> palette
             InputHandler.SubMode.NUMSYMBOL -> qwerty
             InputHandler.SubMode.KANA -> when (layout) {
@@ -1490,7 +1534,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val shownV: View? = if (voiceShowing) voicePanel else shown
         voicePanel?.visibility = if (voiceShowing) View.VISIBLE else View.GONE
         godan?.mirror = settings.godanMirror   // 設定の変更を毎回読む (キーボードを作り直さなくても効くように)
-        for (v in listOf(flick, qwerty, godan, palette, menu)) {
+        for (v in listOf(flick, qwerty, godan, palette, menu, templatePanel)) {
             v?.visibility = if (v === shownV) View.VISIBLE else if (v === flick) View.INVISIBLE else View.GONE
             if (v === shownV) v?.invalidate()
         }

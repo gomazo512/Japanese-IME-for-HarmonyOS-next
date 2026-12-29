@@ -18,7 +18,7 @@ import android.view.ViewConfiguration
 
 /**
  * キーボードの上の ⚙ から開くメニュー (キーボードの場所に出す)。
- * 上: 片手 (左・右)・フローティング・テーマ・辞書に登録・アプリの設定・キーボードの切替・閉じる
+ * 上: 片手 (左・右)・フローティング・テーマ・辞書に登録・定型文編集・アプリの設定・キーボードの切替・閉じる
  * 下: クリップボードの履歴 (文・画像・動画。タップで貼り付け・長押しで大きく見る。上下に動かせる)。描画も当たり判定も自前。
  */
 @SuppressLint("ViewConstructor")
@@ -104,6 +104,7 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
             Triple("サイズ調整", false) { host.openSizeAdjust() },
             Triple("テーマ: ${host.themeLabel}", false) { host.cycleTheme() },
             Triple("辞書に登録", false) { host.openApp("dict") },
+            Triple("定型文編集", false) { host.openApp("templates") },
             Triple("アプリの設定", false) { host.openApp(null) },
             Triple("キーボード切替", false) { host.showImePicker() },
             Triple("閉じる", false) { host.closeMenu() },
